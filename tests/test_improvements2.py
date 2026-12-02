@@ -119,6 +119,28 @@ class CliRegressionTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("youtube", printed.call_args[0][0])
 
+    def test_cookies_and_proxy_flags_build_client(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cookie_path = os.path.join(tmp, "cookies.txt")
+            with open(cookie_path, "w", encoding="utf-8") as handle:
+                handle.write(
+                    "# Netscape HTTP Cookie File\n"
+                    "# http://www.netscape.com/newsref/std/cookie_spec.html\n"
+                    ".example.com\tTRUE\t/\tFALSE\t0\tsid\tvalue\n"
+                )
+            with patch("nexdl.cli._process", return_value=0) as processed:
+                code = main(
+                    [
+                        "--cookies", cookie_path,
+                        "--proxy", "http://127.0.0.1:8080",
+                        "https://example.com/watch?v=dQw4w9WgXcQ",
+                    ]
+                )
+            self.assertEqual(code, 0)
+            http = processed.call_args[0][2]
+            self.assertEqual(http.proxies["https"], "http://127.0.0.1:8080")
+            self.assertIsNotNone(http.cookiejar)
+
     def test_archive_round_trip(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "done.txt")

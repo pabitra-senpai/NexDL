@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import argparse
-import http.cookiejar
 import json
 import os
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from http import cookiejar as _cookiejar
 from typing import Any
 
 from .downloader import Downloader, select_formats
@@ -271,7 +271,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         cookies = None
         if args.cookies:
-            cookies = http.cookiejar.MozillaCookieJar(args.cookies)
+            cookies = _cookiejar.MozillaCookieJar(args.cookies)
             cookies.load(ignore_discard=True, ignore_expires=True)
         proxies = {"http": args.proxy, "https": args.proxy} if args.proxy else None
         http = HttpClient(

@@ -21,11 +21,10 @@ jobs:
       - name: Run offline unit tests
         run: python -m unittest discover -s tests -v
 
-  # Advisory: linters are not installable on Android/Termux, so this job is
+  # Advisory: mypy is not installable on Android/Termux, so its step is
   # non-blocking until it has been verified locally on a desktop Python.
   lint-and-types:
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -36,4 +35,5 @@ jobs:
       - name: Ruff
         run: python -m ruff check nexdl tests
       - name: Mypy
+        continue-on-error: true
         run: python -m mypy nexdl --ignore-missing-imports

@@ -32,3 +32,7 @@ nexdl = ["py.typed"]
 
 [tool.unittest]
 start-dir = "tests"
+
+[tool.ruff.lint]
+# Real bug classes only; style/import-order rules are not enforced here.
+select = ["E9", "F63", "F7", "F82"]
