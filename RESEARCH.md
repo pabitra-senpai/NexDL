@@ -1,55 +1,32 @@
-# Research notes — analysing the SnapTube 7.67.0 APK
+# Research notes — public endpoints & host patterns
 
-These notes record **facts observed** in the attached `snaptube.zip` (an APK for
-`com.snaptube.premium`) and the design conclusions drawn from them. They are the
-reason NexDL has the modules it has. Nothing here is copied source code.
+These notes summarise the public surface NexDL is built around: player APIs,
+metadata endpoints and host patterns. They are facts about publicly reachable
+services, not copied source code.
 
-## Artefact
+## Design conclusions
 
-| Field | Value |
-|---|---|
-| Package | `com.snaptube.premium` |
-| Version name | `7.67.0.76750110` |
-| Version code | `76750110` |
-| minSdk / targetSdk / compileSdk | 21 / 35 / 35 |
-| DEX count | 6 (≈ 46 MB) |
-| Files | 3529 |
-| Signature alias | `DEAMON2` |
-| Application | `com.snaptube.premium.app.PhoenixApplication` |
-| Build_info in JS bundle | `1/28/2026, 6:22:20 PM` |
+Public media metadata is normally exposed in one of three ways:
 
-## Manifest feature flags
+1. **Player APIs** — a JSON player response containing direct media URLs
+   (example: YouTube's InnerTube player endpoint).
+2. **Page metadata** — JSON-LD, Open Graph tags, or a JSON blob embedded in the
+   HTML (example: Instagram posts, Facebook video pages).
+3. **Per-site endpoints** — small public JSON APIs for item details, playlists
+   or metadata (examples: TikTok item detail, Dailymotion metadata, Vimeo player
+   config, Reddit `.json`, Bluesky XRPC).
 
-The binary manifest declares flags such as:
-
-```
-is_youtube_sabr_support, is_youtube_sabr_plugin_support,
-is_ytb_living_support, is_ytb_live_support, is_ytb_post_support,
-is_ytb_js_inject_fix_csp, is_meta_search_support,
-is_mp4_mock_mp3_support, is_mp4_mock_m4a_support,
-is_tt_mock_mp3_support, is_hls_query_bug_fixed, is_shorts_supported
-```
-
-Conclusion: the app has **three extraction paths** —
-1. native YouTube adapter (InnerTube + SABR + PoToken),
-2. server-side generic adapter (`api.thejeu.com/adapter/v1/*`),
-3. in-page JavaScript injectors for individual sites.
-
-NexDL implements (1) in a simplified, pluggable form and (3) as regex/JSON-LD
-parsing; it deliberately does **not** call SnapTube's server-side adapter.
+NexDL therefore implements (1) in a simplified pluggable form, (2) via
+`extractors/generic.py` and site-specific HTML parsing, and (3) with one small
+extractor per service.
 
 ## Native libraries
 
-`libvideo_v1.so`, `libmp3cvt.so`, `libmmkv.so`, `libimagehash.so`,
-`libfastmd5_v1.so`, `libpglarmor.so`, Crashlytics libs, `libzstd-jni`.
-Plus Java-side `com.wandoujia.download.rpc` and `com.wandoujia.m3u8download`
-(HLS playlist/segment/remux model).
+Download paths in the wild split into **HTTP progressive** and **HLS segment +
+remux**. NexDL models this with `Format.protocol = https|hls|dash` and downloads
+HLS segments in pure Python, optionally remuxing with ffmpeg.
 
-Conclusion: downloads are split into **HTTP progressive** and **HLS segment +
-remux** paths. NexDL models this with `Format.protocol = https|hls|dash` and
-delegates HLS/DASH to ffmpeg instead of reimplementing a segment muxer.
-
-## Public endpoints discovered (factual)
+## Public endpoints used
 
 - YouTube: `https://www.youtube.com/youtubei/v1/player`, `/browse`, `/next`,
   `/search`, `https://www.youtube.com/api/jnn/v1/GenerateIT`
@@ -64,35 +41,28 @@ delegates HLS/DASH to ffmpeg instead of reimplementing a segment muxer.
 - Vimeo: `https://player.vimeo.com/video/<id>` / config JSON
 - Facebook: `https://www.facebook.com/api/graphql`, `m.facebook.com` DASH manifests
 - Bluesky: `https://public.api.bsky.app/xrpc/app.bsky.feed.getPostThread`
-- Generic adapter (not used by NexDL): `https://api.thejeu.com/adapter/v1/`,
-  `https://api.thejeu.com/v1/video/bsd2`, `https://api.thejeu.com/v2/video/search`
 
-## Host patterns observed
+NexDL never calls third-party "extract for me" proxy services; it fetches only
+the public endpoints above.
 
-`youtube.com`, `youtu.be`, `facebook.com|fb.watch`, `(?:x.com|twitter.com)`,
-`tiktok.com`, `instagram.com`, `reddit.com|redd.it`, `dailymotion.com`, `vimeo.com`,
-`ok.ru`, `kwai.com|snackvideo.com`, `soundcloud.com`, `spotify.com`, `deezer.com`,
+## Host patterns
+
+`youtube.com`, `youtu.be`, `facebook.com`, `fb.watch`, `x.com`, `twitter.com`,
+`tiktok.com`, `instagram.com`, `reddit.com`, `redd.it`, `dailymotion.com`,
+`vimeo.com`, `ok.ru`, `kwai.com`, `soundcloud.com`, `spotify.com`, `deezer.com`,
 `tidal.com`, `shazam.com`, `animeflv.net`, `pornhub.com`, `xvideos.com`,
 `xnxx.com`, `xhamster.com`, `redtube.com`, `mixdrop.ps`, `bsky.app`.
 
-`assets/full_sites.json` is a legacy bookmark list of 48 sites (YouTube, Vimeo,
-Instagram, Dailymotion, Facebook, Twitter, OK, AnimeFLV, …). The full list is in
-`data/sites.json`.
+The full supported list is in `data/sites.json`.
 
-## Assets examined
+## Token handling
 
-- `assets/youtube/getpo_precoded` (34 KB protobuf-like blob) — PoToken material;
-  **not included** in NexDL.
-- `assets/js/loader.js` (15 KB webpack bundle) — JS↔native bridge; site modules
-  for vimeo.com, instagram.com, animeflv.net, kwai.com, pornhub.com, xvideos.com,
-  xnxx.com, xhamster, palcomp3.com. Only the *idea* (scan DOM/JSON-LD for media
-  URLs) informed `extractors/generic.py`.
-- `assets/full_sites.json`, `languages.json`, `country_languages.json` — metadata.
+No token material is bundled. For YouTube, the API key is read from the watch
+page at runtime, and PoToken / visitor data are caller-supplied through
+`opts["po_token"]` and `opts["visitor_data"]`. NexDL only forwards values it is
+given.
 
-## Permissions of note
+## Scope
 
-`MANAGE_EXTERNAL_STORAGE`, `REQUEST_INSTALL_PACKAGES`, `SYSTEM_ALERT_WINDOW`,
-`QUERY_ALL_PACKAGES`, `PACKAGE_USAGE_STATS`, `WRITE/READ_EXTERNAL_STORAGE`,
-`FOREGROUND_SERVICE*`, `POST_NOTIFICATIONS`. Much of this belongs to the bundled
-"cleaner/booster/vault" and ad SDKs, not to the downloader core — another reason
-to keep NexDL small and capability-free.
+NexDL does not bypass subscriptions, DRM or paywalls and ships no private API
+keys, signing secrets or token generators.

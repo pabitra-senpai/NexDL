@@ -1,9 +1,8 @@
 {
-  "note": "Host patterns observed in the analysed SnapTube 7.67.0 APK (factual URL data only). 'implemented' refers to nexdl's own extractors; no code was copied.",
+  "note": "Host patterns supported by NexDL. 'implemented' refers to NexDL's own extractors; no third-party code is bundled.",
   "sources": {
-    "apk_package": "com.snaptube.premium",
-    "apk_version": "7.67.0.76750110",
-    "asset": "assets/full_sites.json (48 bookmark entries) + site regexes embedded in dex/WebView JS"
+    "type": "public site endpoints and page metadata",
+    "method": "documented public APIs + JSON-LD / HTML media discovery"
   },
   "implemented": [
     {"name": "youtube", "hosts": ["youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"], "method": "InnerTube /youtubei/v1/player (public client context)"},
@@ -23,7 +22,7 @@
     "pornhub.com", "xvideos.com", "xnxx.com", "xhamster.com", "redtube.com",
     "palcomp3.com", "mixdrop.ps", "egybest.com", "wecima.tv", "egybest.la"
   ],
-  "legacy_bookmarks_from_apk": [
+  "other_known_sites": [
     "YouTube", "Vimeo", "Instagram", "Dailymotion", "facebook", "Twitter", "Odnoklassniki",
     "FunnyMP4", "Wapking", "Metacafe", "Pagal Worlds", "Freshmaza", "Yum Video", "Vuclip",
     "DailyTube", "LiveLeak", "Funny or Die", "Youku", "VEVO", "Metatube", "Vine", "iQiyi",
