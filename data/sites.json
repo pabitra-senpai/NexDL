@@ -1,0 +1,35 @@
+{
+  "note": "Host patterns observed in the analysed SnapTube 7.67.0 APK (factual URL data only). 'implemented' refers to nexdl's own extractors; no code was copied.",
+  "sources": {
+    "apk_package": "com.snaptube.premium",
+    "apk_version": "7.67.0.76750110",
+    "asset": "assets/full_sites.json (48 bookmark entries) + site regexes embedded in dex/WebView JS"
+  },
+  "implemented": [
+    {"name": "youtube", "hosts": ["youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"], "method": "InnerTube /youtubei/v1/player (public client context)"},
+    {"name": "tiktok", "hosts": ["tiktok.com", "vm.tiktok.com", "vt.tiktok.com"], "method": "public item-detail endpoint + page fallback"},
+    {"name": "instagram", "hosts": ["instagram.com"], "method": "page JSON-LD + public media info API"},
+    {"name": "facebook", "hosts": ["facebook.com", "m.facebook.com", "fb.watch"], "method": "HTML metadata, data-video-url, embedded DASH MPD"},
+    {"name": "dailymotion", "hosts": ["dailymotion.com", "dai.ly"], "method": "player/metadata/video/<id>"},
+    {"name": "vimeo", "hosts": ["vimeo.com", "player.vimeo.com"], "method": "player config JSON"},
+    {"name": "reddit", "hosts": ["reddit.com", "redd.it"], "method": "public .json endpoint"},
+    {"name": "twitter", "hosts": ["twitter.com", "x.com"], "method": "syndication endpoint, public fallback"},
+    {"name": "bluesky", "hosts": ["bsky.app"], "method": "public AT Protocol XRPC"},
+    {"name": "generic", "hosts": ["any"], "method": "JSON-LD / og:video / <video> / direct media regex"}
+  ],
+  "observed_but_not_implemented": [
+    "animeflv.net", "ok.ru", "kwai.com", "snackvideo.com", "soundcloud.com",
+    "spotify.com", "deezer.com", "tidal.com", "shazam.com",
+    "pornhub.com", "xvideos.com", "xnxx.com", "xhamster.com", "redtube.com",
+    "palcomp3.com", "mixdrop.ps", "egybest.com", "wecima.tv", "egybest.la"
+  ],
+  "legacy_bookmarks_from_apk": [
+    "YouTube", "Vimeo", "Instagram", "Dailymotion", "facebook", "Twitter", "Odnoklassniki",
+    "FunnyMP4", "Wapking", "Metacafe", "Pagal Worlds", "Freshmaza", "Yum Video", "Vuclip",
+    "DailyTube", "LiveLeak", "Funny or Die", "Youku", "VEVO", "Metatube", "Vine", "iQiyi",
+    "Tudou", "Sapo", "Hotsouth", "Mirchifun", "ICC Cricket", "Vid.me", "ANIME FLV", "Mp4Mania",
+    "Anghami", "Elanimeonline", "Animalog", "AnimeQ", "Mthai", "Fresh Videoz", "AnimeYT",
+    "Bola", "OK", "atozmp3", "Djpunjab", "tubetamil", "filmywap", "videoming", "Kupee",
+    "Kill Virus", "Descuento"
+  ]
+}

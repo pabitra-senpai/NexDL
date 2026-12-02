@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nexdl"
+version = "0.1.0"
+description = "NexDL — clean-room, pluggable video metadata extractor and downloader library"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Unlicense" }
+authors = [{ name = "pabitra-senpai" }]
+urls = { Homepage = "https://github.com/pabitra-senpai/NexDL" }
+keywords = ["video", "downloader", "extractor", "youtube", "tiktok", "instagram"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "License :: OSI Approved :: The Unlicense (Unlicense)",
+  "Operating System :: OS Independent",
+]
+dependencies = []
+
+[project.optional-dependencies]
+dev = []
+
+[project.scripts]
+nexdl = "nexdl.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["nexdl*"]
+
+[tool.unittest]
+start-dir = "tests"
