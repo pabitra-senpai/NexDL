@@ -64,6 +64,13 @@ def get_extractor(url: str, http: HttpClient | None = None) -> InfoExtractor:
 
 
 def extract_info(url: str, http: HttpClient | None = None, **opts: Any) -> MediaInfo:
-    """Route ``url`` to the right extractor and return structured metadata."""
+    """Route ``url`` to the right extractor and return structured metadata.
+
+    ``timeout`` may be passed in ``opts`` to override the default network
+    timeout when no custom ``http`` client is supplied.
+    """
+    timeout = opts.pop("timeout", None)
+    if http is None and timeout is not None:
+        http = HttpClient(timeout=float(timeout))
     extractor = get_extractor(url, http=http)
     return extractor.extract(url, **opts)

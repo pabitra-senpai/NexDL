@@ -54,11 +54,19 @@ class RedditIE(InfoExtractor):
                 self._format(
                     direct.replace(".gifv", ".mp4"),
                     format_id="direct",
-                    ext="mp4" if ".gifv" not in direct else "mp4",
+                    ext="mp4",
                     format_note="direct",
                     source="reddit:json",
                 )
             )
+        # media and secure_media often carry the same URL twice.
+        unique = []
+        seen_urls: set[str] = set()
+        for fmt in formats:
+            if fmt.url not in seen_urls:
+                seen_urls.add(fmt.url)
+                unique.append(fmt)
+        formats = unique
         if not formats:
             raise ExtractorError("Reddit post has no playable video")
 

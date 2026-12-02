@@ -97,6 +97,26 @@ class UtilsTests(unittest.TestCase):
         self.assertEqual(data["timestamp"], 1700000000)
         self.assertIn("en", data["subtitles"])
 
+    def test_round_trip(self) -> None:
+        info = MediaInfo(
+            id="x", title="t", webpage_url="https://example.com",
+            description="desc", timestamp=1700000000,
+            formats=[Format("https://example.com/v.mp4", "0", ext="mp4", width=640, height=360)],
+        )
+        restored = MediaInfo.from_dict(info.to_dict())
+        self.assertEqual(restored.title, "t")
+        self.assertEqual(restored.timestamp, 1700000000)
+        self.assertEqual(restored.formats[0].height, 360)
+
+    def test_m3u8_quoted_comma(self) -> None:
+        playlist = (
+            "#EXTM3U\n"
+            '#EXT-X-STREAM-INF:BANDWIDTH=100,RESOLUTION=640x360,NAME="360,hi"\n'
+            "360.m3u8\n"
+        )
+        formats = parse_m3u8_master(playlist, "https://example.com/hls/")
+        self.assertEqual(formats[0]["format_id"], "360,hi")
+
     def test_m3u8(self) -> None:
         playlist = """#EXTM3U
 #EXT-X-STREAM-INF:BANDWIDTH=1280000,RESOLUTION=1280x720,NAME=720p
@@ -138,6 +158,9 @@ class _RangeClient(_StreamClient):
 
     def supports_range(self, url: str, headers: dict[str, str] | None = None) -> bool:
         return True
+
+    def head(self, url: str, **kwargs: Any) -> Any:
+        raise OSError("fake client has no HEAD")
 
 
 class _PlaylistClient(HttpClient):
@@ -202,6 +225,40 @@ class DownloadTests(unittest.TestCase):
             with open(path, "rb") as handle:
                 self.assertEqual(handle.read(), payload)
             self.assertTrue(downloaded)
+
+    def test_concurrent_segments_keep_order(self) -> None:
+        info = MediaInfo(
+            id="hls4",
+            title="HLS parallel",
+            webpage_url="https://example.com",
+            formats=[Format("https://example.com/p.m3u8", "0", ext="m3u8", protocol="hls")],
+        )
+        client = _PlaylistClient(
+            {"https://example.com/p.m3u8": "#EXTM3U\nseg1.ts\nseg2.ts\nseg3.ts\n"}
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "parallel.mp4")
+            Downloader(http=client, ffmpeg=None, max_workers=3).download(info, path)
+            with open(path, "rb") as handle:
+                data = handle.read()
+            self.assertIn(b"seg1.ts", data)
+            self.assertLess(data.index(b"seg1.ts"), data.index(b"seg2.ts"))
+            self.assertLess(data.index(b"seg2.ts"), data.index(b"seg3.ts"))
+
+    def test_cancel_check(self) -> None:
+        info = MediaInfo(
+            id="id3",
+            title="Cancel",
+            webpage_url="https://example.com",
+            formats=[Format("https://example.com/v.mp4", "0", ext="mp4")],
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaisesRegex(DownloadError, "cancelled"):
+                Downloader(
+                    http=_StreamClient(b"0123456789"),
+                    ffmpeg=None,
+                    cancel_check=lambda: True,
+                ).download(info, os.path.join(tmp, "cancel.mp4"))
 
     def test_resume_sends_range(self) -> None:
         payload = b"0123456789" * 10

@@ -73,7 +73,7 @@ class FacebookIE(InfoExtractor):
         for ld in self._json_ld(page):
             title = title or self._title_from_ld(ld)
             thumb = thumb or self._thumbnail_from_ld(ld)
-            duration = self._duration_from_ld(ld)
+            duration = duration or self._duration_from_ld(ld)
             content = ld.get("contentUrl")
             media_url = url_or_none(content)
             if media_url:

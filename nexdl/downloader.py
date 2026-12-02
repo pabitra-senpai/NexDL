@@ -8,9 +8,10 @@ import shutil
 import subprocess
 import time
 import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
 
-from .exceptions import DownloadError, ExtractorError, MergeError
+from .exceptions import DownloadError, ExtractorError, MergeError, NetworkError
 from .models import Format, MediaInfo
 from .networking import HttpClient
 from .utils import format_template, parse_m3u8_master, parse_m3u8_media, parse_mpd
@@ -112,10 +113,22 @@ class Downloader:
         http: HttpClient | None = None,
         ffmpeg: str | None = "ffmpeg",
         chunk_size: int = 64 * 1024,
+        max_workers: int = 1,
+        cancel_check: Callable[[], bool] | None = None,
     ) -> None:
         self.http = http or HttpClient()
         self.ffmpeg = ffmpeg
         self.chunk_size = chunk_size
+        self.max_workers = max(1, max_workers)
+        self.cancel_check = cancel_check
+
+    def _cancelled(self) -> bool:
+        if self.cancel_check is None:
+            return False
+        try:
+            return bool(self.cancel_check())
+        except Exception:
+            return False
 
     def download(
         self,
@@ -212,13 +225,31 @@ class Downloader:
         part = path + ".part"
         start = 0
         if os.path.exists(part) and not overwrite:
+            complete = False
+            try:
+                head = self.http.head(fmt.url, headers=fmt.http_headers)
+                expected = int(head.headers.get("content-length") or 0) or None
+                if expected and os.path.getsize(part) >= expected:
+                    complete = True
+            except Exception:
+                pass
+            if complete:
+                os.replace(part, path)
+                return path
             if self.http.supports_range(fmt.url, fmt.http_headers):
                 start = os.path.getsize(part)
             else:
                 os.remove(part)
         headers = dict(fmt.http_headers)
         try:
-            with self.http.open(fmt.url, headers=headers, start=start) as response:
+            try:
+                stream = self.http.open(fmt.url, headers=headers, start=start)
+            except NetworkError as exc:
+                if start and "416" in str(exc):
+                    os.replace(part, path)
+                    return path
+                raise
+            with stream as response:
                 if response.status >= 400:
                     raise DownloadError(f"HTTP {response.status} for {fmt.url}")
                 if start and response.status != 206:
@@ -231,6 +262,8 @@ class Downloader:
                 downloaded = start
                 with open(part, mode) as handle:
                     for chunk in response.iter_content(self.chunk_size):
+                        if self._cancelled():
+                            raise DownloadError("Download cancelled")
                         if not chunk:
                             continue
                         handle.write(chunk)
@@ -297,6 +330,38 @@ class Downloader:
             raise DownloadError("HLS playlist contains no segments")
         return segments
 
+    def _fetch_segment(
+        self, segment: dict[str, Any], headers: dict[str, str], index: int
+    ) -> bytes:
+        """Fetch one segment into memory (used by concurrent downloads)."""
+        seg_headers = dict(headers)
+        if segment.get("range"):
+            seg_headers["Range"] = segment["range"]
+        try:
+            with self.http.open(segment["url"], headers=seg_headers) as response:
+                if response.status >= 400:
+                    raise DownloadError(f"HTTP {response.status} for segment {index}")
+                if segment.get("range") and response.status != 206:
+                    raise DownloadError(f"Server ignored Range for segment {index}")
+                limit: int | None = None
+                if segment.get("range"):
+                    first, last = segment["range"][6:].split("-", 1)
+                    limit = int(last) - int(first) + 1
+                data = bytearray()
+                for chunk in response.iter_content(self.chunk_size):
+                    if not chunk:
+                        continue
+                    if limit is not None:
+                        chunk = chunk[: limit - len(data)]
+                        if not chunk:
+                            break
+                    data.extend(chunk)
+                return bytes(data)
+        except DownloadError:
+            raise
+        except Exception as exc:
+            raise DownloadError(f"Segment {index} failed: {exc}") from exc
+
     def _write_segments(
         self,
         segments: list[dict[str, Any]],
@@ -307,6 +372,22 @@ class Downloader:
         counter: list[int],
     ) -> None:
         """Write segments to an open file, honouring byte ranges."""
+        if self.max_workers > 1 and len(segments) > 1:
+            with ThreadPoolExecutor(max_workers=self.max_workers) as pool:
+                futures = [
+                    pool.submit(self._fetch_segment, segment, headers, index)
+                    for index, segment in enumerate(segments, 1)
+                ]
+                for future in futures:
+                    if self._cancelled():
+                        raise DownloadError("Download cancelled")
+                    data = future.result()
+                    handle.write(data)
+                    counter[0] += len(data)
+                    if progress:
+                        elapsed = max(time.monotonic() - begun, 0.001)
+                        progress(counter[0], None, counter[0] / elapsed)
+            return
         for index, segment in enumerate(segments, 1):
             seg_headers = dict(headers)
             if segment.get("range"):
@@ -323,6 +404,8 @@ class Downloader:
                         limit = int(last) - int(first) + 1
                     written = 0
                     for chunk in response.iter_content(self.chunk_size):
+                        if self._cancelled():
+                            raise DownloadError("Download cancelled")
                         if not chunk:
                             continue
                         if limit is not None:
@@ -340,6 +423,14 @@ class Downloader:
             except Exception as exc:
                 raise DownloadError(f"Segment {index}/{len(segments)} failed: {exc}") from exc
 
+    @staticmethod
+    def _aac_filter(codec: str | None) -> bool:
+        """Apply aac_adtstoasc only when the audio codec is AAC (or unknown)."""
+        if not codec or codec.lower() == "none":
+            return True
+        lowered = codec.lower()
+        return "aac" in lowered or "mp4a" in lowered
+
     def _remux_or_save(
         self,
         parts: list[str],
@@ -347,6 +438,7 @@ class Downloader:
         overwrite: bool,
         *,
         audio_index: int | None = None,
+        aac_filter: bool = True,
     ) -> str:
         """Remux one or two part files into the final output."""
         if os.path.exists(path) and not overwrite:
@@ -360,7 +452,7 @@ class Downloader:
         for part in parts:
             command.extend(["-i", part])
         command.extend(["-c", "copy", "-movflags", "+faststart"])
-        if audio_index is not None:
+        if audio_index is not None and aac_filter:
             command.extend(["-bsf:a", "aac_adtstoasc"])
         command.append(path)
         result = subprocess.run(command, capture_output=True, text=True)
@@ -426,7 +518,10 @@ class Downloader:
             if audio_segments:
                 with open(apart, "wb") as handle:
                     self._write_segments(audio_segments, handle, headers, progress, begun, counter)
-                return self._remux_or_save([part, apart], path, overwrite, audio_index=1)
+                return self._remux_or_save(
+                    [part, apart], path, overwrite,
+                    audio_index=1, aac_filter=self._aac_filter(fmt.acodec),
+                )
             return self._remux_or_save([part], path, overwrite)
         finally:
             for temporary in (part, apart):
@@ -493,7 +588,10 @@ class Downloader:
             fetch(video, part)
             if audio:
                 fetch(audio, apart)
-                return self._remux_or_save([part, apart], path, overwrite, audio_index=1)
+                return self._remux_or_save(
+                    [part, apart], path, overwrite,
+                    audio_index=1, aac_filter=self._aac_filter(audio.get("acodec")),
+                )
             return self._remux_or_save([part], path, overwrite)
         finally:
             for temporary in (part, apart):

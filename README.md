@@ -14,7 +14,7 @@
   <a href="pyproject.toml"><img alt="python" src="https://img.shields.io/badge/python-%E2%89%A53.10-blue.svg"></a>
   <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-GPL--3.0--or--later-green.svg"></a>
   <a href="pyproject.toml"><img alt="runtime dependencies" src="https://img.shields.io/badge/runtime%20deps-0-brightgreen.svg"></a>
-  <a href="tests/"><img alt="tests" src="https://img.shields.io/badge/tests-27%20offline-brightgreen.svg"></a>
+  <a href="https://github.com/pabitra-senpai/NexDL/actions/workflows/tests.yml"><img alt="tests" src="https://github.com/pabitra-senpai/NexDL/actions/workflows/tests.yml/badge.svg"></a>
   <a href="pyproject.toml"><img alt="platforms" src="https://img.shields.io/badge/platforms-Linux%20%7C%20Android%20%7C%20macOS%20%7C%20Windows-lightgrey.svg"></a>
 </p>
 
@@ -24,8 +24,9 @@
 
 ## What the badges mean
 
-All badges are **static and derived from this repository**, not from an external
-CI service. Update them when you cut a release.
+Most badges are **static and derived from this repository** — update them when
+you cut a release. The `tests` badge is the only dynamic one: it comes from the
+GitHub Actions workflow that runs the offline suite on every push and PR.
 
 | Badge | Meaning | Source of truth |
 |---|---|---|
@@ -33,7 +34,7 @@ CI service. Update them when you cut a release.
 | `python ≥3.10` | Minimum supported Python (uses `X \| None` type syntax) | [`pyproject.toml`](pyproject.toml) |
 | `license GPL-3.0-or-later` | Copyleft license; embedding in another project has obligations | [`LICENSE`](LICENSE) |
 | `runtime deps 0` | Only the Python standard library is imported at runtime | [`pyproject.toml`](pyproject.toml) |
-| `tests 27 offline` | 27 unit tests, all using fake HTTP clients — no network needed | [`tests/`](tests/) |
+| `tests` (dynamic) | GitHub Actions runs the offline unit suite on push/PR across Python 3.10–3.13 | [workflow](.github/workflows/tests.yml) · [`tests/`](tests/) |
 | `platforms …` | Stdlib-only code runs on desktop Python and Termux/Android | [`pyproject.toml`](pyproject.toml) |
 
 ## Highlights
@@ -98,6 +99,10 @@ nexdl -f "best[height<=720]" "URL"
 
 # separate video + audio, then merge with ffmpeg
 nexdl -f "bestvideo+bestaudio" "URL"
+
+# one field, or a batch of URLs with 4 parallel segment workers
+nexdl --print title "URL"
+nexdl -a urls.txt --jobs 4 -o "downloads/%(title)s.%(ext)s"
 ```
 
 ### Library
@@ -121,11 +126,14 @@ bridge. All `timestamp` values are Unix seconds.
 | Flag | Default | Purpose |
 |---|---|---|
 | `url` | — | Page or video URL (positional) |
-| `-f`, `--format` | `best` | Format selector |
+| `-f`, `-F`, `--format` | `best` | Format selector |
 | `-o`, `--output` | `%(title)s-%(id)s.%(ext)s` | Output template; supports `%(id)s`, `%(title)s`, `%(uploader)s`, `%(ext)s`, `%(extractor)s` |
 | `--list-formats` | off | Print formats and exit |
 | `--dump-json` | off | Print `to_dict()` as JSON and exit |
 | `--info` | off | Print a short summary and exit |
+| `--print` | — | Print one field (`title`, `id`, `ext`, `extractor`, `url`) and exit |
+| `-a`, `--batch-file` | — | Read URLs from a file (one per line, `#` comments allowed) |
+| `--jobs` | `1` | Parallel HLS/DASH segment downloads |
 | `--no-merge` | off | Do not merge separate audio/video |
 | `--overwrite` | off | Replace existing output files |
 | `--client` | `android` | YouTube client: `android`, `ios`, `web`, `tv` |
@@ -149,6 +157,7 @@ Pass these as keyword arguments to `extract_info(url, **opts)`:
 | `po_token`, `visitor_data` | YouTube | Caller-supplied token material; never generated or bundled |
 | `format_decipher` | YouTube | `callback(entry) -> URL`; also accepts legacy `callback(url, cipher)` |
 | `allow_third_party_fallback` | Twitter/X | Opt in to `api.vxtwitter.com` when syndication fails (off by default) |
+| `timeout` | all | Per-call network timeout when no custom `http` client is passed |
 
 YouTube formats whose URLs are signature-ciphered are resolved by your own
 solver — NexDL ships no decrypter:
@@ -179,6 +188,19 @@ Multiple filters can be combined with `&`, for example `best[height<=720&ext=mp4
 `Downloader.download()` also accepts `progress` as
 `callback(downloaded: int, total: int | None, speed: float)` so a host app can
 drive its own UI.
+
+For host apps, `Downloader` also takes:
+
+```python
+Downloader(
+    http=HttpClient(logger=print),   # diagnostics without library-side prints
+    max_workers=4,                   # parallel HLS/DASH segment fetches
+    cancel_check=lambda: app_stopped,
+)
+```
+
+`MediaInfo.from_dict()` / `Format.from_dict()` provide a JSON **round trip**;
+unknown keys are ignored.
 
 ### Errors
 
@@ -266,7 +288,8 @@ python3 -m unittest discover -s tests -v
 ```
 
 Tests are fully offline (fake HTTP clients), so they run on a phone or an
-airplane. The build is standard PEP 517:
+airplane. GitHub Actions runs the same suite on Python 3.10–3.13 for every push
+and pull request. The build is standard PEP 517:
 
 ```bash
 python3 -m pip wheel . --no-deps

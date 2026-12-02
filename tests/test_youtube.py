@@ -1,5 +1,6 @@
 import unittest
 from datetime import datetime, timezone
+from typing import Any
 
 from nexdl.exceptions import ExtractorError
 from nexdl.extractors import YouTubeIE
@@ -48,6 +49,19 @@ PLAYER_RESPONSE = {
 }
 
 
+class _FallbackClient(FakeHttpClient):
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.post_calls = 0
+
+    def post_json(self, url: str, payload: Any, **kwargs: Any) -> Any:
+        self.calls.append(("POST", url, payload))
+        self.post_calls += 1
+        if self.post_calls == 1:
+            return {"playabilityStatus": {"status": "LOGIN_REQUIRED", "reason": "Sign in"}}
+        return PLAYER_RESPONSE
+
+
 class YouTubeTests(unittest.TestCase):
     def test_extract(self) -> None:
         http = FakeHttpClient(
@@ -66,6 +80,14 @@ class YouTubeTests(unittest.TestCase):
         self.assertTrue(info.formats[0].is_video_only is False)
         self.assertTrue(info.formats[1].is_audio_only)
         self.assertIn("key=TEST_KEY", http.calls[-1][1])
+
+    def test_client_fallback(self) -> None:
+        http = _FallbackClient(text='"INNERTUBE_API_KEY":"TEST_KEY"')
+        info = YouTubeIE(http=http).extract("https://youtu.be/dQw4w9WgXcQ")
+        self.assertEqual(http.post_calls, 2)
+        payload = http.calls[-1][2]
+        self.assertEqual(payload["context"]["client"]["clientName"], "IOS")
+        self.assertEqual(info.id, "dQw4w9WgXcQ")
 
     def test_playability_error(self) -> None:
         http = FakeHttpClient(post_data={"playabilityStatus": {"status": "LOGIN_REQUIRED", "reason": "Sign in"}})

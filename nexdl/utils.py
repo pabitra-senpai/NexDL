@@ -333,6 +333,24 @@ def parse_mpd(manifest: str, base_url: str = "") -> list[dict[str, Any]]:
     return formats
 
 
+def _split_attrs(value: str) -> list[str]:
+    """Split a comma-separated attribute list, ignoring commas inside quotes."""
+    parts: list[str] = []
+    current: list[str] = []
+    quoted = False
+    for char in value:
+        if char == '"':
+            quoted = not quoted
+            current.append(char)
+        elif char == "," and not quoted:
+            parts.append("".join(current))
+            current = []
+        else:
+            current.append(char)
+    parts.append("".join(current))
+    return parts
+
+
 def parse_m3u8_master(manifest: str, base_url: str = "") -> list[dict[str, Any]]:
     """Parse an HLS master playlist into format dictionaries."""
     formats: list[dict[str, Any]] = []
@@ -343,7 +361,7 @@ def parse_m3u8_master(manifest: str, base_url: str = "") -> list[dict[str, Any]]
             continue
         if line.startswith("#EXT-X-STREAM-INF:"):
             current = {}
-            for part in line[len("#EXT-X-STREAM-INF:") :].split(","):
+            for part in _split_attrs(line[len("#EXT-X-STREAM-INF:") :]):
                 if "=" in part:
                     key, value = part.split("=", 1)
                     current[key.strip().lower()] = value.strip()
@@ -355,7 +373,7 @@ def parse_m3u8_master(manifest: str, base_url: str = "") -> list[dict[str, Any]]
             formats.append(
                 {
                     "url": url,
-                    "format_id": current.get("name") or str(len(formats)),
+                    "format_id": (current.get("name") or str(len(formats))).strip('"'),
                     "ext": "m3u8",
                     "protocol": "hls",
                     "width": int_or_none(current.get("resolution", "").split("x")[0]) if "resolution" in current else None,
@@ -378,7 +396,7 @@ def parse_m3u8_media(manifest: str, base_url: str = "") -> list[dict[str, Any]]:
         if not line.startswith("#EXT-X-MEDIA:"):
             continue
         attrs: dict[str, str] = {}
-        for part in line[len("#EXT-X-MEDIA:") :].split(","):
+        for part in _split_attrs(line[len("#EXT-X-MEDIA:") :]):
             if "=" in part:
                 key, value = part.split("=", 1)
                 attrs[key.strip().lower()] = value.strip()

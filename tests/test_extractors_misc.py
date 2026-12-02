@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from nexdl.exceptions import ExtractorError
-from nexdl.extractors import BlueskyIE, DailymotionIE, GenericIE, InstagramIE, TikTokIE, TwitterIE
+from nexdl.extractors import BlueskyIE, DailymotionIE, GenericIE, InstagramIE, RedditIE, TikTokIE, TwitterIE
 
 from tests.fakes import FakeHttpClient
 
@@ -73,6 +73,33 @@ class DailymotionTests(unittest.TestCase):
         self.assertEqual(info.title, "Demo")
         self.assertEqual(len(info.formats), 2)
         self.assertEqual(info.formats[1].protocol, "hls")
+
+
+class RedditTests(unittest.TestCase):
+    def test_dedupes_media_sources(self) -> None:
+        post = {
+            "title": "clip",
+            "media": {
+                "reddit_video": {
+                    "fallback_url": "https://v.mp4",
+                    "width": 640, "height": 360, "bitrate": 1000000,
+                }
+            },
+            "secure_media": {
+                "reddit_video": {
+                    "fallback_url": "https://v.mp4",
+                    "width": 640, "height": 360, "bitrate": 1000000,
+                }
+            },
+            "permalink": "/r/x/comments/abc/clip/",
+            "thumbnail": "", "author": "bob", "created_utc": 1,
+            "url_overridden_by_dest": "",
+        }
+        http = FakeHttpClient(json_data=[{"data": {"children": [{"data": post}]}}])
+        info = RedditIE(http=http).extract(
+            "https://www.reddit.com/r/x/comments/abc/clip/"
+        )
+        self.assertEqual(len(info.formats), 1)
 
 
 class GenericTests(unittest.TestCase):

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from typing import Any
 
 
@@ -54,6 +54,12 @@ class Format:
             int(self.filesize or 0),
         )
 
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "Format":
+        """Rebuild a Format from ``to_dict()`` output (unknown keys ignored)."""
+        known = {item.name for item in fields(cls)}
+        return cls(**{key: value for key, value in data.items() if key in known})
+
     def label(self) -> str:
         resolution = f"{self.width}x{self.height}" if self.width and self.height else (f"{self.height}p" if self.height else "-")
         codecs = f"{self.vcodec or '?'}+{self.acodec or '?'}"
@@ -104,3 +110,14 @@ class MediaInfo:
             "subtitles": self.subtitles,
             "formats": [f.__dict__.copy() for f in self.formats],
         }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "MediaInfo":
+        """Rebuild a MediaInfo from ``to_dict()`` output (round-trip JSON)."""
+        known = {item.name for item in fields(cls)}
+        payload = {key: value for key, value in data.items() if key in known}
+        payload["formats"] = [
+            fmt if isinstance(fmt, Format) else Format.from_dict(fmt)
+            for fmt in payload.get("formats", [])
+        ]
+        return cls(**payload)

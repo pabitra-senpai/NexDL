@@ -69,9 +69,10 @@ class InstagramIE(InfoExtractor):
                 except ExtractorError:
                     data = {}
                 item = (data.get("items") or [{}])[0] if isinstance(data, dict) else {}
-                media_url = url_or_none(item.get("video_versions", [{}])[0].get("url")) if item.get("video_versions") else None
+                versions = item.get("video_versions") or []
+                media_url = url_or_none(versions[0].get("url")) if versions else None
                 if media_url:
-                    version = item["video_versions"][0]
+                    version = versions[0]
                     formats.append(
                         self._format(
                             media_url,
@@ -83,18 +84,15 @@ class InstagramIE(InfoExtractor):
                             source="instagram:api",
                         )
                     )
-                for index, image in enumerate(item.get("image_versions2", {}).get("candidates", [])):
+                for index, image in enumerate((item.get("image_versions2") or {}).get("candidates", [])):
                     image_url = url_or_none(image.get("url"))
                     if image_url:
                         formats.append(
                             self._format(image_url, format_id=f"image{index + 1}", ext="jpg", source="instagram:api")
                         )
-                title = title or str_or_none(item.get("caption", {}).get("text"))
-                thumb = thumb or url_or_none(
-                    item.get("image_versions2", {}).get("candidates", [{}])[0].get("url")
-                    if item.get("image_versions2", {}).get("candidates")
-                    else None
-                )
+                title = title or str_or_none((item.get("caption") or {}).get("text"))
+                candidates = (item.get("image_versions2") or {}).get("candidates") or []
+                thumb = thumb or url_or_none(candidates[0].get("url") if candidates else None)
                 duration = duration or int_or_none(item.get("video_duration"), scale=0.001)
                 timestamp = timestamp or int_or_none(item.get("taken_at"))
                 uploader = str_or_none(item.get("user", {}).get("username"))

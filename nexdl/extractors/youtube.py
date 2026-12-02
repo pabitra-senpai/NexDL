@@ -80,21 +80,15 @@ class YouTubeIE(InfoExtractor):
             return str_or_none(resolved.get("url"))
         return str_or_none(resolved)
 
-    def _extract(self, match: Match[str], url: str, **opts: Any) -> MediaInfo:
-        video_id = next((g for g in match.groups() if g), None)
-        if not video_id:
-            raise ExtractorError("Could not find a YouTube video id")
-        video_id = video_id[:11]
-
-        page = ""
-        try:
-            page = self._page(f"https://www.youtube.com/watch?v={video_id}")
-        except ExtractorError:
-            pass
-        api_key = self._search(page, r'"INNERTUBE_API_KEY"\s*:\s*"([^"]+)"', default=_FALLBACK_KEY)
-        visitor_data = opts.get("visitor_data") or self._search(page, r'"VISITOR_DATA"\s*:\s*"([^"]+)"')
-
-        client_key = str(opts.get("client") or "android").lower()
+    def _player_response(
+        self,
+        video_id: str,
+        api_key: str,
+        visitor_data: str | None,
+        client_key: str,
+        opts: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Issue one InnerTube player request with the given client profile."""
         client = _CLIENTS.get(client_key, _CLIENTS["android"])
         context_client = dict(client)
         for noisy in ("header_name", "header_value"):
@@ -106,7 +100,6 @@ class YouTubeIE(InfoExtractor):
             "hl": opts.get("hl", "en"),
             "gl": opts.get("gl", "US"),
         }
-
         payload: dict[str, Any] = {
             "context": context,
             "videoId": video_id,
@@ -121,7 +114,6 @@ class YouTubeIE(InfoExtractor):
             payload["playbackContext"] = {"contentPlaybackContext": content_context}
         if opts.get("params"):
             payload["params"] = opts["params"]
-
         headers = {
             "Content-Type": "application/json",
             client["header_name"]: client["header_value"],
@@ -129,15 +121,51 @@ class YouTubeIE(InfoExtractor):
             "Origin": "https://www.youtube.com",
             "Referer": f"https://www.youtube.com/watch?v={video_id}",
         }
-        response = self._post_json(f"{_API}?key={api_key}", payload, headers=headers)
+        return self._post_json(f"{_API}?key={api_key}", payload, headers=headers)
 
-        status = response.get("playabilityStatus") or {}
-        if status.get("status") != "OK":
-            reason = str_or_none(status.get("reason")) or str_or_none(status.get("messages", [None])[0]) or "unknown reason"
-            hint = ""
-            if status.get("status") == "LOGIN_REQUIRED":
-                hint = " Try a different client ('ios', 'tv', 'web') or pass po_token/visitor_data."
-            raise ExtractorError(f"YouTube refused playback: {reason}.{hint}")
+    def _extract(self, match: Match[str], url: str, **opts: Any) -> MediaInfo:
+        video_id = next((g for g in match.groups() if g), None)
+        if not video_id:
+            raise ExtractorError("Could not find a YouTube video id")
+        video_id = video_id[:11]
+
+        page = ""
+        try:
+            page = self._page(f"https://www.youtube.com/watch?v={video_id}")
+        except ExtractorError:
+            pass
+        api_key = self._search(page, r'"INNERTUBE_API_KEY"\s*:\s*"([^"]+)"', default=_FALLBACK_KEY)
+        visitor_data = opts.get("visitor_data") or self._search(page, r'"VISITOR_DATA"\s*:\s*"([^"]+)"')
+
+        requested_client = str(opts.get("client") or "android").lower()
+        candidates = [requested_client] + [
+            key for key in ("ios", "web", "tv", "android") if key != requested_client
+        ]
+        response: dict[str, Any] = {}
+        client_key = requested_client
+        tried: list[str] = []
+        reason = "unknown reason"
+        for candidate in candidates:
+            tried.append(candidate)
+            response = self._player_response(
+                video_id, api_key, visitor_data, candidate, opts
+            )
+            status = response.get("playabilityStatus") or {}
+            if status.get("status") == "OK":
+                client_key = candidate
+                break
+            reason = (
+                str_or_none(status.get("reason"))
+                or str_or_none(status.get("messages", [None])[0])
+                or reason
+            )
+            if status.get("status") != "LOGIN_REQUIRED":
+                raise ExtractorError(f"YouTube refused playback: {reason}.")
+        else:
+            raise ExtractorError(
+                "YouTube refused playback on clients " + ", ".join(tried)
+                + f": {reason}. Try po_token/visitor_data or opts['client']."
+            )
 
         details = response.get("videoDetails") or {}
         micro = ((response.get("microformat") or {}).get("playerMicroformatRenderer") or {})

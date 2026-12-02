@@ -10,7 +10,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 from .exceptions import NetworkError
 
@@ -77,6 +77,7 @@ class HttpClient:
     timeout: float = 20.0
     retries: int = 2
     verify: bool = True
+    logger: Callable[[str], None] | None = None
     _ssl_context: Any = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -85,6 +86,13 @@ class HttpClient:
             if not self.verify:
                 self._ssl_context.check_hostname = False
                 self._ssl_context.verify_mode = ssl.CERT_NONE
+
+    def _log(self, message: str) -> None:
+        if self.logger is not None:
+            try:
+                self.logger(message)
+            except Exception:
+                pass
 
     def _retry_delay(self, error: Exception | None, attempt: int) -> float:
         """Honour Retry-After on 429/5xx, otherwise use a linear backoff."""
@@ -117,7 +125,9 @@ class HttpClient:
             except (urllib.error.URLError, TimeoutError, OSError) as exc:
                 last_error = exc
             if attempt < self.retries:
-                time.sleep(self._retry_delay(last_error, attempt))
+                delay = self._retry_delay(last_error, attempt)
+                self._log(f"retry {req.get_method()} {req.full_url} in {delay:.1f}s: {last_error}")
+                time.sleep(delay)
         method = req.get_method()
         raise NetworkError(
             f"{method} {req.full_url} failed: {last_error}"
