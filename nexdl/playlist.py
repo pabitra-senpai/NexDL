@@ -106,7 +106,8 @@ def extract_playlist(
         page = http.get_text(url)
     except Exception:
         pass
-    api_key = _KEY_RE.search(page).group(1) if _KEY_RE.search(page) else _FALLBACK_KEY
+    key_match = _KEY_RE.search(page)
+    api_key = key_match.group(1) if key_match else _FALLBACK_KEY
     client = dict(_CLIENTS.get(str(opts.get("client") or "android").lower(), _CLIENTS["android"]))
     header_name = client.pop("header_name")
     header_value = client.pop("header_value")
@@ -125,6 +126,7 @@ def extract_playlist(
         payload: dict[str, Any] = {"context": context, "playlistId": list_id}
         info_id = list_id
     else:
+        assert channel_match is not None
         ucid = channel_match.group("ucid")
         if not ucid:
             found = _ID_RE.search(page)

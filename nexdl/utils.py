@@ -252,7 +252,7 @@ def _mpd_segments(
                     number += 1
                     time += seg_duration
         else:
-            seg_duration = int_or_none(tattrs.get("duration"))
+            seg_duration = int_or_none(tattrs.get("duration")) or 0
             if not seg_duration:
                 return [], init_url
             if not duration_ms:

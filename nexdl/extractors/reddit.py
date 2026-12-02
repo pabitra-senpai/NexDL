@@ -7,7 +7,7 @@ import re
 from typing import Any, Match
 
 from ..exceptions import ExtractorError
-from ..models import MediaInfo
+from ..models import Format, MediaInfo
 from ..utils import int_or_none, str_or_none, url_or_none
 from .common import InfoExtractor
 
@@ -30,7 +30,7 @@ class RedditIE(InfoExtractor):
         except (TypeError, KeyError, IndexError) as exc:
             raise ExtractorError("Reddit returned an unexpected response") from exc
 
-        formats = []
+        formats: list[Format] = []
         for container in (post.get("media"), post.get("secure_media")):
             video = (container or {}).get("reddit_video") or {}
             for key, note in (("fallback_url", "video"), ("dash_audio", "audio")):

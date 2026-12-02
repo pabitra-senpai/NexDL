@@ -204,6 +204,8 @@ class YouTubeIE(InfoExtractor):
             mime = str_or_none(entry.get("mimeType")) or ""
             ext, codecs = codecs_from_mime(mime)
             parts = [part.strip() for part in codecs.split(",") if part.strip()]
+            vcodec: str | None = None
+            acodec: str | None = None
             if mime.startswith("audio/"):
                 vcodec, acodec = "none", (parts[0] if parts else None)
             elif mime.startswith("video/"):

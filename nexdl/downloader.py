@@ -56,11 +56,11 @@ def _matches(fmt: Format, expression: str) -> bool:
             continue
         match = re.match(r"(acodec|vcodec|ext|protocol|id|format_id)\s*(==|!=|=)\s*([^\s]+)", part)
         if match:
-            key, op, value = match.groups()
+            key, op, expected = match.groups()
             actual = str(getattr(fmt, "format_id" if key in {"id", "format_id"} else key, "") or "")
-            if op == "!=" and actual == value:
+            if op == "!=" and actual == expected:
                 return False
-            if op != "!=" and actual != value:
+            if op != "!=" and actual != expected:
                 return False
             continue
     return True

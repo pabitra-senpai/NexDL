@@ -10,7 +10,7 @@ import re
 from typing import Any, Match
 
 from ..exceptions import ExtractorError
-from ..models import MediaInfo
+from ..models import Format, MediaInfo
 from ..utils import int_or_none, str_or_none, url_or_none
 from .common import InfoExtractor
 
@@ -61,7 +61,7 @@ class TwitterIE(InfoExtractor):
                     "Could not fetch tweet media (syndication and fallback both failed)"
                 ) from fallback_exc
 
-        formats = []
+        formats: list[Format] = []
         variants = ((data.get("video") or {}).get("variants")) or []
         for variant in variants:
             media_url = url_or_none(variant.get("src") or variant.get("url"))

@@ -35,9 +35,9 @@ class FacebookIE(InfoExtractor):
                 manifest = json.loads('"' + dash_blob + '"')
             except Exception:
                 manifest = html.unescape(dash_blob)
-            for fmt in parse_mpd(manifest, url):
-                fmt["source"] = "facebook:dash"
-                formats.append(Format(**fmt))
+            for entry in parse_mpd(manifest, url):
+                entry["source"] = "facebook:dash"
+                formats.append(Format(**entry))
 
         for key in (
             "playable_url_quality_hd",
@@ -94,7 +94,11 @@ class FacebookIE(InfoExtractor):
         if not formats:
             raise ExtractorError("No Facebook video URL found (the post may be private)")
 
-        video_id = match.group("id") or match.group("token") or (re.search(r"\d+", url) or re.search(r"[^/]+", url)).group(0)
+        fallback = re.search(r"\d+", url) or re.search(r"[^/]+", url)
+        video_id = (
+            match.group("id") or match.group("token")
+            or (fallback.group(0) if fallback else "video")
+        )
         return self._build_info(
             match,
             url,

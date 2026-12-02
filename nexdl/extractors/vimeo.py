@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Match
 
 from ..exceptions import ExtractorError
-from ..models import MediaInfo
+from ..models import Format, MediaInfo
 from ..utils import int_or_none, str_or_none, url_or_none
 from .common import InfoExtractor
 
@@ -24,7 +24,7 @@ class VimeoIE(InfoExtractor):
         files = request.get("files") or {}
         video = config.get("video") or {}
 
-        formats = []
+        formats: list[Format] = []
         for entry in files.get("progressive") or []:
             media_url = url_or_none(entry.get("url"))
             if not media_url:
