@@ -2,7 +2,7 @@
   <img src="assets/nexdl-logo.png" alt="NexDL" width="720">
 </p>
 
-<h1 align="center">NexDL</h1>
+---
 
 <p align="center">
   Clean-room, dependency-free Python library for extracting media metadata and
