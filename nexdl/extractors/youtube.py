@@ -6,6 +6,7 @@ data (for example from their own WebView) may pass them via ``opts``.
 
 from __future__ import annotations
 
+import inspect
 import re
 from typing import Any, Match
 
@@ -72,10 +73,29 @@ class YouTubeIE(InfoExtractor):
         ``url`` key) and the legacy ``callback(url, cipher) -> url``.
         """
         cipher = str_or_none(entry.get("signatureCipher")) or ""
+        media_url = str_or_none(entry.get("url")) or ""
+        legacy = False
         try:
-            resolved = decipher(entry)
-        except TypeError:
-            resolved = decipher(str_or_none(entry.get("url")) or "", cipher)
+            required = [
+                param
+                for param in inspect.signature(decipher).parameters.values()
+                if param.kind
+                in (
+                    inspect.Parameter.POSITIONAL_ONLY,
+                    inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                )
+                and param.default is inspect.Parameter.empty
+            ]
+            legacy = len(required) >= 2
+        except (TypeError, ValueError):
+            pass
+        if legacy:
+            resolved = decipher(media_url, cipher)
+        else:
+            try:
+                resolved = decipher(entry)
+            except TypeError:
+                resolved = decipher(media_url, cipher)
         if isinstance(resolved, dict):
             return str_or_none(resolved.get("url"))
         return str_or_none(resolved)
@@ -221,6 +241,30 @@ class YouTubeIE(InfoExtractor):
                 )
             )
 
+        captions = ((response.get("captions") or {}).get(
+            "playerCaptionsTracklistRenderer"
+        ) or {})
+        subtitles: dict[str, list[dict[str, Any]]] = {}
+        for track in captions.get("captionTracks") or []:
+            base_url = str_or_none(track.get("baseUrl"))
+            lang = str_or_none(track.get("languageCode")) or "und"
+            if not base_url:
+                continue
+            joiner = "&" if "?" in base_url else "?"
+            name = track.get("name")
+            if isinstance(name, dict):
+                name = str_or_none(name.get("simpleText")) or "".join(
+                    str(run.get("text") or "") for run in name.get("runs") or []
+                )
+            subtitles.setdefault(lang, []).append(
+                {
+                    "url": f"{base_url}{joiner}fmt=vtt",
+                    "ext": "vtt",
+                    "name": str_or_none(name) or lang,
+                    "automatic": bool(track.get("kind") == "asr"),
+                }
+            )
+
         if not formats:
             if ciphered:
                 raise FormatError(
@@ -244,4 +288,5 @@ class YouTubeIE(InfoExtractor):
             uploader=str_or_none(details.get("author")),
             timestamp=parse_iso_timestamp(micro.get("uploadDate")),
             is_live=bool(details.get("isLiveContent")),
+            subtitles=subtitles,
         )

@@ -8,13 +8,19 @@ import shutil
 import subprocess
 import time
 import urllib.parse
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from typing import Any, Callable
 
 from .exceptions import DownloadError, ExtractorError, MergeError, NetworkError
 from .models import Format, MediaInfo
 from .networking import HttpClient
-from .utils import format_template, parse_m3u8_master, parse_m3u8_media, parse_mpd
+from .utils import (
+    format_template,
+    parse_m3u8_master,
+    parse_m3u8_media,
+    parse_mpd,
+    sanitize_filename,
+)
 
 ProgressCallback = Callable[[int, int | None, float], None]
 
@@ -92,11 +98,21 @@ def select_formats(info: MediaInfo, spec: str = "best") -> list[Format]:
         if not pool:
             raise DownloadError(f"No formats match selector: {token}")
         # "best"/"worst" mean a playable file: prefer muxed formats over
-        # single-stream ones; use bestvideo+bestaudio for explicit merging.
+        # single-stream ones; when only separate streams match, pair them so
+        # the downloader can merge them instead of returning a silent video.
         if mode in {"best", "worst"}:
             progressive = [f for f in pool if f.is_progressive]
             if progressive:
                 pool = progressive
+            else:
+                videos = [f for f in pool if f.is_video_only]
+                audios = [f for f in pool if f.is_audio_only]
+                if videos and audios:
+                    videos.sort(key=lambda f: f.quality)
+                    audios.sort(key=lambda f: f.quality)
+                    pick = 0 if mode == "worst" else -1
+                    selected.extend([videos[pick], audios[pick]])
+                    continue
         pool.sort(key=lambda f: f.quality)
         selected.append(pool[0] if mode == "worst" else pool[-1])
 
@@ -115,12 +131,14 @@ class Downloader:
         chunk_size: int = 64 * 1024,
         max_workers: int = 1,
         cancel_check: Callable[[], bool] | None = None,
+        segment_retries: int = 2,
     ) -> None:
         self.http = http or HttpClient()
         self.ffmpeg = ffmpeg
         self.chunk_size = chunk_size
         self.max_workers = max(1, max_workers)
         self.cancel_check = cancel_check
+        self.segment_retries = max(0, segment_retries)
 
     def _cancelled(self) -> bool:
         if self.cancel_check is None:
@@ -130,6 +148,30 @@ class Downloader:
         except Exception:
             return False
 
+    def _with_retry(self, operation: Callable[[], Any], name: str) -> Any:
+        """Retry a transient segment request with a small linear backoff."""
+        last: Exception | None = None
+        for attempt in range(self.segment_retries + 1):
+            if self._cancelled():
+                raise DownloadError("Download cancelled")
+            try:
+                return operation()
+            except DownloadError:
+                raise
+            except Exception as exc:
+                last = exc
+                if attempt < self.segment_retries:
+                    time.sleep(0.25 * (attempt + 1))
+        raise DownloadError(
+            f"{name} failed after {self.segment_retries + 1} attempts: {last}"
+        ) from last
+
+    def _open_segment(self, url: str, headers: dict[str, str], index: int) -> Any:
+        """Open one segment with retry; the stream body stays incremental."""
+        return self._with_retry(
+            lambda: self.http.open(url, headers=headers), f"Segment {index}"
+        )
+
     def download(
         self,
         info: MediaInfo,
@@ -138,6 +180,9 @@ class Downloader:
         overwrite: bool = False,
         progress: ProgressCallback | None = None,
         merge: bool = True,
+        subtitles: bool = False,
+        sub_langs: list[str] | None = None,
+        sub_format: str = "vtt",
     ) -> str:
         formats = select_formats(info, format_spec)
         if len(formats) == 1:
@@ -145,11 +190,49 @@ class Downloader:
             ext = "mp4" if fmt.protocol in {"hls", "dash"} else fmt.ext
             path = format_template(output, info, ext)
             if fmt.protocol in {"hls", "dash"}:
-                return self._save_manifest(fmt, path, overwrite, progress)
-            return self._save(fmt, path, overwrite=overwrite, progress=progress)
-        if len(formats) == 2 and merge:
-            return self._merge_download(info, formats, output, overwrite, progress)
-        raise DownloadError("Select exactly one format, or two formats with merge enabled")
+                path = self._save_manifest(fmt, path, overwrite, progress)
+            else:
+                path = self._save(fmt, path, overwrite=overwrite, progress=progress)
+        elif len(formats) == 2 and merge:
+            path = self._merge_download(info, formats, output, overwrite, progress)
+        else:
+            raise DownloadError(
+                "Select exactly one format, or two formats with merge enabled"
+            )
+        if subtitles and info.subtitles:
+            self._save_subtitles(info, path, sub_langs, sub_format)
+        return path
+
+    def _save_subtitles(
+        self,
+        info: MediaInfo,
+        path: str,
+        languages: list[str] | None = None,
+        sub_format: str = "vtt",
+    ) -> list[str]:
+        """Write available subtitle tracks next to the downloaded media."""
+        base = path.rpartition(".")[0] or path
+        written: list[str] = []
+        for lang, entries in info.subtitles.items():
+            if languages is not None and "all" not in languages and lang not in languages:
+                continue
+            entry = next((e for e in entries if e.get("ext") == sub_format), None)
+            if entry is None:
+                entry = entries[0] if entries else None
+            url = str(entry.get("url") or "") if entry else ""
+            if not url:
+                continue
+            target = f"{base}.{sanitize_filename(lang, 40)}.{sub_format}"
+            try:
+                text = self.http.get_text(
+                    url, headers={"Accept": "text/vtt,text/plain,*/*"}
+                )
+            except Exception:
+                continue
+            with open(target, "w", encoding="utf-8") as handle:
+                handle.write(text)
+            written.append(target)
+        return written
 
     # ---- internals -----------------------------------------------------
     def _merge_download(
@@ -338,7 +421,7 @@ class Downloader:
         if segment.get("range"):
             seg_headers["Range"] = segment["range"]
         try:
-            with self.http.open(segment["url"], headers=seg_headers) as response:
+            with self._open_segment(segment["url"], seg_headers, index) as response:
                 if response.status >= 400:
                     raise DownloadError(f"HTTP {response.status} for segment {index}")
                 if segment.get("range") and response.status != 206:
@@ -373,27 +456,47 @@ class Downloader:
     ) -> None:
         """Write segments to an open file, honouring byte ranges."""
         if self.max_workers > 1 and len(segments) > 1:
+            # Bound in-flight work: at most 2 * max_workers segments are held
+            # in memory, while results are still written in playlist order.
+            window = max(1, self.max_workers * 2)
+            iterator = iter(enumerate(segments, 1))
+            pending: dict[int, bytes] = {}
+            in_flight: dict[Any, int] = {}
+            next_index = 1
             with ThreadPoolExecutor(max_workers=self.max_workers) as pool:
-                futures = [
-                    pool.submit(self._fetch_segment, segment, headers, index)
-                    for index, segment in enumerate(segments, 1)
-                ]
-                for future in futures:
+                def submit_next() -> None:
+                    try:
+                        index, segment = next(iterator)
+                    except StopIteration:
+                        return
+                    future = pool.submit(self._fetch_segment, segment, headers, index)
+                    in_flight[future] = index
+
+                for _ in range(min(window, len(segments))):
+                    submit_next()
+                while in_flight:
                     if self._cancelled():
                         raise DownloadError("Download cancelled")
-                    data = future.result()
-                    handle.write(data)
-                    counter[0] += len(data)
-                    if progress:
-                        elapsed = max(time.monotonic() - begun, 0.001)
-                        progress(counter[0], None, counter[0] / elapsed)
+                    done, _ = wait(in_flight, return_when=FIRST_COMPLETED)
+                    for future in done:
+                        index = in_flight.pop(future)
+                        pending[index] = future.result()
+                    while next_index in pending:
+                        data = pending.pop(next_index)
+                        handle.write(data)
+                        counter[0] += len(data)
+                        if progress:
+                            elapsed = max(time.monotonic() - begun, 0.001)
+                            progress(counter[0], None, counter[0] / elapsed)
+                        next_index += 1
+                        submit_next()
             return
         for index, segment in enumerate(segments, 1):
             seg_headers = dict(headers)
             if segment.get("range"):
                 seg_headers["Range"] = segment["range"]
             try:
-                with self.http.open(segment["url"], headers=seg_headers) as response:
+                with self._open_segment(segment["url"], seg_headers, index) as response:
                     if response.status >= 400:
                         raise DownloadError(f"HTTP {response.status} for segment {index}")
                     if segment.get("range") and response.status != 206:

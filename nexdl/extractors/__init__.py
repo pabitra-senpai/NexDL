@@ -1,8 +1,13 @@
-"""Extractor registry and URL routing."""
+"""Extractor registry and URL routing.
+
+Built-in extractors are registered first; external extractors advertised under
+the ``nexdl.extractors`` entry-point group are inserted before ``GenericIE``.
+"""
 
 from __future__ import annotations
 
-from typing import Any
+from importlib.metadata import entry_points
+from typing import Any, Iterable
 
 from ..exceptions import UnsupportedURL
 from ..models import MediaInfo
@@ -20,7 +25,7 @@ from .vimeo import VimeoIE
 from .youtube import YouTubeIE
 
 # Order matters: the first suitable extractor wins; GenericIE must stay last.
-EXTRACTORS: list[type[InfoExtractor]] = [
+_BUILTIN_EXTRACTORS: list[type[InfoExtractor]] = [
     YouTubeIE,
     TikTokIE,
     InstagramIE,
@@ -30,8 +35,45 @@ EXTRACTORS: list[type[InfoExtractor]] = [
     RedditIE,
     TwitterIE,
     BlueskyIE,
-    GenericIE,
 ]
+
+
+def _load_external_extractors(
+    eps: Iterable[Any] | None = None,
+) -> list[type[InfoExtractor]]:
+    """Load ``InfoExtractor`` subclasses from plugin entry points.
+
+    An entry point may resolve to a single class or a list/tuple of classes.
+    Broken or unrelated entry points are skipped so a bad plugin cannot break
+    the registry. Pass ``eps`` to inject entry points (used by tests).
+    """
+    if eps is None:
+        try:
+            eps = entry_points(group="nexdl.extractors")
+        except Exception:
+            return []
+    found: list[type[InfoExtractor]] = []
+    for ep in eps:
+        try:
+            loaded = ep.load()
+        except Exception:
+            continue
+        candidates = loaded if isinstance(loaded, (list, tuple)) else [loaded]
+        for cls in candidates:
+            if (
+                isinstance(cls, type)
+                and issubclass(cls, InfoExtractor)
+                and cls is not GenericIE
+                and cls not in _BUILTIN_EXTRACTORS
+                and cls not in found
+            ):
+                found.append(cls)
+    return found
+
+
+EXTRACTORS: list[type[InfoExtractor]] = (
+    _BUILTIN_EXTRACTORS + _load_external_extractors() + [GenericIE]
+)
 
 __all__ = [
     "EXTRACTORS",

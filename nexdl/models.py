@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, fields
+from copy import deepcopy
+from dataclasses import asdict, dataclass, field, fields
 from typing import Any
 
 
@@ -107,8 +108,8 @@ class MediaInfo:
             "timestamp": self.timestamp,
             "is_live": self.is_live,
             "availability": self.availability,
-            "subtitles": self.subtitles,
-            "formats": [f.__dict__.copy() for f in self.formats],
+            "subtitles": deepcopy(self.subtitles),
+            "formats": [asdict(f) for f in self.formats],
         }
 
     @classmethod

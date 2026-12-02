@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import gzip
+import http.cookiejar
 import json
 import ssl
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterator
 
@@ -78,7 +80,10 @@ class HttpClient:
     retries: int = 2
     verify: bool = True
     logger: Callable[[str], None] | None = None
+    cookiejar: http.cookiejar.CookieJar | None = None
+    proxies: dict[str, str] | None = None
     _ssl_context: Any = field(default=None, repr=False, compare=False)
+    _opener: Any = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if self._ssl_context is None:
@@ -86,6 +91,34 @@ class HttpClient:
             if not self.verify:
                 self._ssl_context.check_hostname = False
                 self._ssl_context.verify_mode = ssl.CERT_NONE
+        # Keep the plain urlopen path as the default; an opener is built only
+        # when the caller supplies cookies or explicit proxies.
+        if self._opener is None and (self.cookiejar is not None or self.proxies is not None):
+            handlers: list[Any] = []
+            if self.cookiejar is not None:
+                handlers.append(urllib.request.HTTPCookieProcessor(self.cookiejar))
+            if self.proxies is not None:
+                handlers.append(urllib.request.ProxyHandler(self.proxies))
+            handlers.append(urllib.request.HTTPSHandler(context=self._ssl_context))
+            self._opener = urllib.request.build_opener(*handlers)
+
+    @staticmethod
+    def _decode_body(raw: bytes, encoding: str) -> bytes:
+        """Decompress gzip or deflate bodies (plain urlopen does not)."""
+        encoding = encoding.lower().strip()
+        if encoding == "gzip":
+            try:
+                return gzip.decompress(raw)
+            except OSError:
+                return raw
+        if encoding == "deflate":
+            for wbits in (-zlib.MAX_WBITS, zlib.MAX_WBITS):
+                try:
+                    return zlib.decompress(raw, wbits)
+                except zlib.error:
+                    continue
+            return raw
+        return raw
 
     def _log(self, message: str) -> None:
         if self.logger is not None:
@@ -113,10 +146,13 @@ class HttpClient:
     ) -> Any:
         """urlopen with the same retry policy for requests and streams."""
         last_error: Exception | None = None
+        effective_timeout = timeout or self.timeout
         for attempt in range(self.retries + 1):
             try:
+                if self._opener is not None:
+                    return self._opener.open(req, timeout=effective_timeout)
                 return urllib.request.urlopen(
-                    req, timeout=timeout or self.timeout, context=self._ssl_context
+                    req, timeout=effective_timeout, context=self._ssl_context
                 )
             except urllib.error.HTTPError as exc:
                 last_error = exc
@@ -153,11 +189,7 @@ class HttpClient:
         req = urllib.request.Request(url, data=body, headers=final_headers, method=method.upper())
         with self._urlopen(req, timeout=timeout) as res:
             raw = res.read()
-            if res.headers.get("Content-Encoding", "").lower() == "gzip":
-                try:
-                    raw = gzip.decompress(raw)
-                except OSError:
-                    pass
+            raw = self._decode_body(raw, res.headers.get("Content-Encoding", ""))
             return Response(
                 url=res.geturl(),
                 status=res.status,
@@ -189,11 +221,12 @@ class HttpClient:
         headers: dict[str, str] | None = None,
         method: str = "GET",
         start: int = 0,
+        timeout: float | None = None,
     ) -> StreamResponse:
         """Open a response without reading the body into memory.
 
         ``start`` > 0 sends a Range header so a download can resume from a
-        ``.part`` file.
+        ``.part`` file. ``timeout`` overrides the client default per call.
         """
         final_headers = dict(self.headers)
         if headers:
@@ -201,7 +234,7 @@ class HttpClient:
         if start:
             final_headers["Range"] = f"bytes={start}-"
         req = urllib.request.Request(url, headers=final_headers, method=method.upper())
-        return StreamResponse(self._urlopen(req))
+        return StreamResponse(self._urlopen(req, timeout))
 
     def supports_range(self, url: str, headers: dict[str, str] | None = None) -> bool:
         try:
@@ -216,6 +249,7 @@ class HttpClient:
         headers: dict[str, str] | None = None,
         start: int = 0,
         chunk_size: int = 64 * 1024,
+        timeout: float | None = None,
     ) -> Iterator[bytes]:
         """Yield response chunks. ``start`` > 0 sends a Range request."""
         final_headers = dict(self.headers)
@@ -224,7 +258,7 @@ class HttpClient:
         if start:
             final_headers["Range"] = f"bytes={start}-"
         req = urllib.request.Request(url, headers=final_headers, method="GET")
-        with self._urlopen(req) as res:
+        with self._urlopen(req, timeout) as res:
             while True:
                 chunk = res.read(chunk_size)
                 if not chunk:

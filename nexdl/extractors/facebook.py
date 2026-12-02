@@ -27,6 +27,7 @@ class FacebookIE(InfoExtractor):
         formats: list[Format] = []
         title = self._og(page, "og:title") or self._og(page, "twitter:title")
         thumb = self._og(page, "og:image") or self._og(page, "twitter:image")
+        duration: int | None = None
 
         dash_blob = self._search(page, r'"dash_manifest"\s*:\s*"((?:\\.|[^"\\])*)"')
         if dash_blob:

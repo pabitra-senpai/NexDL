@@ -68,6 +68,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--visitor-data", default=None, help="optional YouTube visitor data"
     )
     parser.add_argument(
+        "--write-subs", action="store_true", help="download available subtitles"
+    )
+    parser.add_argument(
+        "--sub-langs", default=None,
+        help="comma-separated subtitle languages (default: all)",
+    )
+    parser.add_argument(
+        "--sub-format", default="vtt", help="subtitle format (default: vtt)"
+    )
+    parser.add_argument(
         "--timeout", type=float, default=20.0, help="network timeout in seconds"
     )
     parser.add_argument(
@@ -83,6 +93,8 @@ def build_parser() -> argparse.ArgumentParser:
 def _field_value(info: MediaInfo, field: str, format_spec: str) -> str:
     if field == "ext":
         return select_formats(info, format_spec)[0].ext
+    if field == "url":
+        return info.webpage_url or (info.formats[0].url if info.formats else "")
     return str(getattr(info, field, "") or "")
 
 
@@ -138,9 +150,14 @@ def _process(
         overwrite=args.overwrite,
         progress=progress,
         merge=not args.no_merge,
+        subtitles=args.write_subs,
+        sub_langs=args.sub_langs.split(",") if args.sub_langs else None,
+        sub_format=args.sub_format,
     )
     if not args.quiet:
         print(f"\nSaved to: {path}")
+        if args.write_subs and info.subtitles:
+            print(f"Subtitles: {', '.join(sorted(info.subtitles))}")
     return 0
 
 
