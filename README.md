@@ -2,17 +2,16 @@
   <img src="assets/nexdl-logo.png" alt="NexDL" width="720">
 </p>
 
----
+<h1 align="center">NexDL</h1>
 
 <p align="center">
   Clean-room, dependency-free Python library for extracting media metadata and
   downloading videos — built like yt-dlp, with one extractor per site.
 </p>
 
-> NexDL was bootstrapped by analysing the public structure of the SnapTube
-> 7.67.0 APK (host patterns, manifest flags and publicly discoverable
-> endpoints). See [RESEARCH.md](RESEARCH.md). No decompiled code, tokens,
-> signing keys or bundled assets from that APK are included.
+> **Why NexDL?** Independent, minimal and easy to extend — one extractor per
+> site, zero third-party runtime dependencies, and a clean dataclass-based API
+> that any app can build on.
 
 ## Install
 
@@ -67,8 +66,8 @@ JSON for a Flutter/Kotlin app through a thin service layer.
 `twitter`/`x`, `bluesky`, plus a `generic` fallback for pages with JSON-LD,
 `og:video`, `<video>`/`<source>` or direct media URLs.
 
-[data/sites.json](data/sites.json) records the host patterns discovered during
-analysis and marks which ones are implemented.
+[data/sites.json](data/sites.json) lists the supported host patterns and marks
+which ones are implemented.
 
 ## Design
 
