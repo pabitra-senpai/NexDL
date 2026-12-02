@@ -3,15 +3,20 @@
 from __future__ import annotations
 
 import argparse
+import http.cookiejar
 import json
+import os
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from .downloader import Downloader, select_formats
 from .exceptions import NexDLError
-from .extractors import extract_info
+from .extractors import extract_info, list_extractors
 from .models import MediaInfo
 from .networking import HttpClient
+from .playlist import extract_playlist, is_playlist_url
 from .utils import format_bytes
 from .version import __version__
 
@@ -50,7 +55,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--jobs", type=int, default=1,
-        help="parallel HLS/DASH segment downloads (default: 1)",
+        help="parallel URLs and HLS/DASH segments (default: 1)",
     )
     parser.add_argument(
         "--no-merge", action="store_true", help="do not merge separate audio/video"
@@ -78,6 +83,35 @@ def build_parser() -> argparse.ArgumentParser:
         "--sub-format", default="vtt", help="subtitle format (default: vtt)"
     )
     parser.add_argument(
+        "--list-extractors", action="store_true", help="print registered extractors and exit"
+    )
+    parser.add_argument(
+        "--flat-playlist", action="store_true", help="list playlist entries without downloading"
+    )
+    parser.add_argument(
+        "--playlist-end", type=int, default=None, help="download at most N playlist entries"
+    )
+    parser.add_argument(
+        "--download-archive", default=None, help="skip already downloaded ids from this file"
+    )
+    parser.add_argument(
+        "--no-playlist", action="store_true", help="ignore a playlist id in the URL"
+    )
+    parser.add_argument(
+        "--proxy", default=None, help="proxy URL for HTTP and HTTPS requests"
+    )
+    parser.add_argument(
+        "--cookies", default=None, help="Netscape-format cookie file"
+    )
+    parser.add_argument(
+        "--add-headers", action="append", dest="add_headers", default=None,
+        metavar="KEY:VALUE", help="extra HTTP header (repeatable)",
+    )
+    parser.add_argument(
+        "--sleep-requests", type=float, default=0.0,
+        help="seconds to wait before each HTTP request (default: 0)",
+    )
+    parser.add_argument(
         "--timeout", type=float, default=20.0, help="network timeout in seconds"
     )
     parser.add_argument(
@@ -98,6 +132,31 @@ def _field_value(info: MediaInfo, field: str, format_spec: str) -> str:
     return str(getattr(info, field, "") or "")
 
 
+class _Archive:
+    """Thread-safe set of already downloaded ids backed by a text file."""
+
+    def __init__(self, path: str) -> None:
+        self.path = path
+        self.ids: set[str] = set()
+        self.lock = threading.Lock()
+
+    def load(self) -> None:
+        if os.path.exists(self.path):
+            with open(self.path, encoding="utf-8") as handle:
+                self.ids = {line.strip() for line in handle if line.strip()}
+
+    def has(self, video_id: str) -> bool:
+        return video_id in self.ids
+
+    def add(self, video_id: str) -> None:
+        with self.lock:
+            if video_id in self.ids:
+                return
+            self.ids.add(video_id)
+            with open(self.path, "a", encoding="utf-8") as handle:
+                handle.write(video_id + "\n")
+
+
 def _process(
     url: str,
     args: argparse.Namespace,
@@ -105,6 +164,7 @@ def _process(
     opts: dict[str, Any],
     *,
     label: bool = False,
+    archive: _Archive | None = None,
 ) -> int:
     info = extract_info(url, http=http, **opts)
 
@@ -154,27 +214,89 @@ def _process(
         sub_langs=args.sub_langs.split(",") if args.sub_langs else None,
         sub_format=args.sub_format,
     )
+    if archive is not None:
+        archive.add(info.id)
     if not args.quiet:
         print(f"\nSaved to: {path}")
-        if args.write_subs and info.subtitles:
-            print(f"Subtitles: {', '.join(sorted(info.subtitles))}")
+        if args.write_subs:
+            if downloader.last_subtitles:
+                names = ", ".join(os.path.basename(item) for item in downloader.last_subtitles)
+                print(f"Subtitles: {names}")
+            elif info.subtitles:
+                print("Subtitles: none saved")
     return 0
+
+
+def _run_url(
+    url: str,
+    args: argparse.Namespace,
+    http: HttpClient,
+    opts: dict[str, Any],
+    archive: _Archive | None,
+    *,
+    label: bool = False,
+) -> int:
+    if not is_playlist_url(url) or args.no_playlist:
+        return _process(url, args, http, opts, label=label, archive=archive)
+
+    playlist = extract_playlist(
+        url, http=http, playlist_end=args.playlist_end, **opts
+    )
+    if args.flat_playlist:
+        for entry in playlist.entries:
+            print(f"{entry['id']}\t{entry['title']}\t{entry['url']}")
+        return 0
+
+    status = 0
+    for entry in playlist.entries:
+        if archive is not None and archive.has(entry["id"]):
+            continue
+        result = _process(
+            entry["url"], args, http, opts, label=True, archive=archive
+        )
+        if result and not status:
+            status = result
+    return status
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    http = HttpClient(timeout=args.timeout, verify=not args.no_verify)
-    opts: dict[str, Any] = {"client": args.client}
-    if args.po_token:
-        opts["po_token"] = args.po_token
-    if args.visitor_data:
-        opts["visitor_data"] = args.visitor_data
-
+    if args.list_extractors:
+        print(", ".join(list_extractors()))
+        return 0
     if not args.url and not args.batch_file:
         print("nexdl: error: a URL or --batch-file is required", file=sys.stderr)
         return 2
 
     try:
+        cookies = None
+        if args.cookies:
+            cookies = http.cookiejar.MozillaCookieJar(args.cookies)
+            cookies.load(ignore_discard=True, ignore_expires=True)
+        proxies = {"http": args.proxy, "https": args.proxy} if args.proxy else None
+        http = HttpClient(
+            timeout=args.timeout,
+            verify=not args.no_verify,
+            sleep_requests=args.sleep_requests,
+            cookiejar=cookies,
+            proxies=proxies,
+        )
+        if args.add_headers:
+            for item in args.add_headers:
+                key, separator, value = item.partition(":")
+                if separator:
+                    http.headers[key.strip()] = value.strip()
+
+        opts: dict[str, Any] = {"client": args.client}
+        if args.po_token:
+            opts["po_token"] = args.po_token
+        if args.visitor_data:
+            opts["visitor_data"] = args.visitor_data
+
+        archive = _Archive(args.download_archive) if args.download_archive else None
+        if archive is not None:
+            archive.load()
+
         if args.batch_file:
             with open(args.batch_file, encoding="utf-8") as handle:
                 urls = [
@@ -182,13 +304,25 @@ def main(argv: list[str] | None = None) -> int:
                     for line in handle
                     if line.strip() and not line.strip().startswith("#")
                 ]
-            status = 0
-            for url in urls:
-                result = _process(url, args, http, opts, label=True)
-                if result and not status:
-                    status = result
-            return status
-        return _process(args.url, args, http, opts)
+        else:
+            urls = [args.url]
+
+        if args.batch_file and args.jobs > 1:
+            with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+                results = list(
+                    pool.map(
+                        lambda item: _run_url(item, args, http, opts, archive, label=True),
+                        urls,
+                    )
+                )
+            return next((result for result in results if result), 0)
+
+        status = 0
+        for item in urls:
+            result = _run_url(item, args, http, opts, archive, label=bool(args.batch_file))
+            if result and not status:
+                status = result
+        return status
     except NexDLError as exc:
         print(f"nexdl: error: {exc}", file=sys.stderr)
         return 1

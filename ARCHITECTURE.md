@@ -5,7 +5,7 @@ replaceable and has no third-party Python dependencies.
 
 ```
 nexdl/
-  networking.py    HttpClient / Response / StreamResponse (urllib + gzip/deflate + retries, cookies, proxies)
+  networking.py    HttpClient / Response / StreamResponse (urllib + gzip/deflate + retries, cookies, proxies, request delay)
   utils.py         URL, MIME, ISO-duration, filename, MPD/HLS manifest helpers
   models.py        Format, MediaInfo dataclasses
   exceptions.py    NexDLError hierarchy
@@ -21,7 +21,8 @@ nexdl/
     twitter.py     syndication API + fallback
     bluesky.py     AT Protocol XRPC
     generic.py     JSON-LD / meta / HTML media / regex fallback
-  downloader.py    format selector, resumable HTTP, bounded-parallel HLS/DASH segments, ffmpeg merge, subtitles
+  playlist.py      YouTube playlist/channel discovery (flat entries)
+  downloader.py    format selector, resumable HTTP, bounded-parallel HLS/DASH segments, decrypt callback, ffmpeg merge, subtitles
   cli.py           command line front end
 ```
 
@@ -37,7 +38,10 @@ nexdl/
 4. Progress callbacks receive `(downloaded, total, bytes_per_second)` so a
    Flutter/Kotlin host can drive its own UI.
 5. With `subtitles=True`, `Downloader._save_subtitles()` writes the tracks from
-   `MediaInfo.subtitles` next to the media file as `.<lang>.<format>`.
+   `MediaInfo.subtitles` next to the media file as `.<lang>.<format>`; the list
+   actually written is exposed as `Downloader.last_subtitles`.
+6. For YouTube playlists/channels, `playlist.py` resolves flat entries first,
+   then each entry goes through the same `extract_info()` path above.
 
 ## Adding an extractor
 
@@ -87,3 +91,9 @@ by advertising their class under the `nexdl.extractors` entry-point group;
 - **Resilient segments** — HLS/DASH segment requests retry with a small
   backoff; parallel fetches keep at most `2 * max_workers` segments in memory
   while preserving playlist order.
+- **Encrypted HLS** — a caller-supplied `decrypt_segment(data, key_attrs)`
+  callback handles AES-128 keys; no key material or crypto dependency is shipped.
+- **Playlists stay flat** — `playlist.py` only discovers entries; each entry is
+  still extracted by the normal single-video path, so no model changes are needed.
+- **Typed library** — `nexdl/py.typed` makes the inline annotations visible to
+  downstream type checkers (PEP 561).

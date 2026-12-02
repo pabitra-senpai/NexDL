@@ -16,6 +16,7 @@ from .common import InfoExtractor
 
 _SYNDICATION = "https://cdn.syndication.twimg.com/tweet-result?id={id}&lang=en"
 _FALLBACK = "https://api.vxtwitter.com/i/status/{id}"
+_GUEST_TOKEN = "https://api.twitter.com/1.1/guest/activate.json"
 
 
 class TwitterIE(InfoExtractor):
@@ -31,6 +32,16 @@ class TwitterIE(InfoExtractor):
         except ExtractorError:
             pass
         token = self._search(page, r'"token"\s*:\s*"([^"]{10,})"')
+        if not token and opts.get("twitter_bearer"):
+            try:
+                guest = self._post_json(
+                    _GUEST_TOKEN,
+                    None,
+                    headers={"Authorization": f"Bearer {opts['twitter_bearer']}"},
+                )
+                token = str_or_none(guest.get("guest_token") or guest.get("guestToken"))
+            except ExtractorError:
+                token = None
         endpoint = _SYNDICATION.format(id=tweet_id) + (f"&token={token}" if token else "")
 
         data: dict[str, Any] = {}

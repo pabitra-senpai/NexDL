@@ -23,6 +23,7 @@ from .utils import (
 )
 
 ProgressCallback = Callable[[int, int | None, float], None]
+DecryptCallback = Callable[[bytes, dict[str, str]], bytes]
 
 
 def _matches(fmt: Format, expression: str) -> bool:
@@ -132,6 +133,7 @@ class Downloader:
         max_workers: int = 1,
         cancel_check: Callable[[], bool] | None = None,
         segment_retries: int = 2,
+        decrypt_segment: DecryptCallback | None = None,
     ) -> None:
         self.http = http or HttpClient()
         self.ffmpeg = ffmpeg
@@ -139,6 +141,8 @@ class Downloader:
         self.max_workers = max(1, max_workers)
         self.cancel_check = cancel_check
         self.segment_retries = max(0, segment_retries)
+        self.decrypt_segment = decrypt_segment
+        self.last_subtitles: list[str] = []
 
     def _cancelled(self) -> bool:
         if self.cancel_check is None:
@@ -172,6 +176,29 @@ class Downloader:
             lambda: self.http.open(url, headers=headers), f"Segment {index}"
         )
 
+    @staticmethod
+    def _parse_key_attrs(line: str) -> dict[str, str]:
+        """Parse the attribute list of an #EXT-X-KEY tag."""
+        attrs: dict[str, str] = {}
+        for key, value in re.findall(r'([A-Z0-9-]+)=("[^"]*"|[^,]+)', line):
+            attrs[key] = value.strip('"')
+        return attrs
+
+    def _decrypt_segment(self, data: bytes, segment: dict[str, Any]) -> bytes:
+        key = segment.get("key")
+        if not key:
+            return data
+        if self.decrypt_segment is None:
+            raise DownloadError(
+                "Encrypted HLS needs decrypt_segment(data, key_attrs) -> bytes"
+            )
+        try:
+            return self.decrypt_segment(data, key) or b""
+        except DownloadError:
+            raise
+        except Exception as exc:
+            raise DownloadError(f"Segment decryption failed: {exc}") from exc
+
     def download(
         self,
         info: MediaInfo,
@@ -199,8 +226,9 @@ class Downloader:
             raise DownloadError(
                 "Select exactly one format, or two formats with merge enabled"
             )
+        self.last_subtitles = []
         if subtitles and info.subtitles:
-            self._save_subtitles(info, path, sub_langs, sub_format)
+            self.last_subtitles = self._save_subtitles(info, path, sub_langs, sub_format)
         return path
 
     def _save_subtitles(
@@ -213,25 +241,28 @@ class Downloader:
         """Write available subtitle tracks next to the downloaded media."""
         base = path.rpartition(".")[0] or path
         written: list[str] = []
+        used: dict[str, int] = {}
         for lang, entries in info.subtitles.items():
             if languages is not None and "all" not in languages and lang not in languages:
                 continue
-            entry = next((e for e in entries if e.get("ext") == sub_format), None)
-            if entry is None:
-                entry = entries[0] if entries else None
-            url = str(entry.get("url") or "") if entry else ""
-            if not url:
-                continue
-            target = f"{base}.{sanitize_filename(lang, 40)}.{sub_format}"
-            try:
-                text = self.http.get_text(
-                    url, headers={"Accept": "text/vtt,text/plain,*/*"}
-                )
-            except Exception:
-                continue
-            with open(target, "w", encoding="utf-8") as handle:
-                handle.write(text)
-            written.append(target)
+            lang_key = sanitize_filename(lang, 40) or "subs"
+            matching = [e for e in entries if e.get("ext") == sub_format] or list(entries)
+            for entry in matching:
+                url = str(entry.get("url") or "") if entry else ""
+                if not url:
+                    continue
+                used[lang_key] = used.get(lang_key, 0) + 1
+                suffix = "" if used[lang_key] == 1 else f".{used[lang_key]}"
+                target = f"{base}.{lang_key}{suffix}.{sub_format}"
+                try:
+                    text = self.http.get_text(
+                        url, headers={"Accept": "text/vtt,text/plain,*/*"}
+                    )
+                except Exception:
+                    continue
+                with open(target, "w", encoding="utf-8") as handle:
+                    handle.write(text)
+                written.append(target)
         return written
 
     # ---- internals -----------------------------------------------------
@@ -370,8 +401,6 @@ class Downloader:
             text = self.http.get_text(url, headers=headers)
         except Exception as exc:
             raise DownloadError(f"Could not fetch HLS playlist: {exc}") from exc
-        if "#EXT-X-KEY" in text:
-            raise DownloadError("Encrypted HLS playlists are not supported yet")
 
         variants = parse_m3u8_master(text, url)
         if variants:
@@ -381,16 +410,32 @@ class Downloader:
                 text = self.http.get_text(url, headers=headers)
             except Exception as exc:
                 raise DownloadError(f"Could not fetch HLS variant: {exc}") from exc
-            if "#EXT-X-KEY" in text:
-                raise DownloadError("Encrypted HLS playlists are not supported yet")
 
         segments: list[dict[str, Any]] = []
         init_url: str | None = None
         pending_range: str | None = None
+        pending_key: dict[str, str] | None = None
         last_offset = 0
         for line in text.splitlines():
             line = line.strip()
             if not line:
+                continue
+            if line.startswith("#EXT-X-KEY"):
+                attrs = self._parse_key_attrs(line)
+                method = attrs.get("METHOD", "").upper()
+                if method == "NONE":
+                    pending_key = None
+                elif method == "AES-128":
+                    if not attrs.get("URI"):
+                        raise DownloadError("AES-128 key tag has no URI")
+                    attrs["URI"] = urllib.parse.urljoin(url, attrs["URI"])
+                    if self.decrypt_segment is None:
+                        raise DownloadError(
+                            "Encrypted HLS needs decrypt_segment(data, key_attrs) -> bytes"
+                        )
+                    pending_key = attrs
+                else:
+                    raise DownloadError(f"Unsupported HLS key method: {method}")
                 continue
             if line.startswith("#EXT-X-MAP"):
                 match = re.search(r'URI="([^"]+)"', line)
@@ -405,10 +450,16 @@ class Downloader:
                     pending_range = f"bytes={offset}-{offset + length - 1}"
                     last_offset = offset + length
                 continue
-            segments.append({"url": urllib.parse.urljoin(url, line), "range": pending_range})
+            segments.append(
+                {
+                    "url": urllib.parse.urljoin(url, line),
+                    "range": pending_range,
+                    "key": pending_key,
+                }
+            )
             pending_range = None
         if init_url:
-            segments.insert(0, {"url": init_url, "range": None})
+            segments.insert(0, {"url": init_url, "range": None, "key": None})
         if not segments:
             raise DownloadError("HLS playlist contains no segments")
         return segments
@@ -439,7 +490,7 @@ class Downloader:
                         if not chunk:
                             break
                     data.extend(chunk)
-                return bytes(data)
+                return self._decrypt_segment(bytes(data), segment)
         except DownloadError:
             raise
         except Exception as exc:
@@ -506,6 +557,7 @@ class Downloader:
                         first, last = segment["range"][6:].split("-", 1)
                         limit = int(last) - int(first) + 1
                     written = 0
+                    buffer = bytearray()
                     for chunk in response.iter_content(self.chunk_size):
                         if self._cancelled():
                             raise DownloadError("Download cancelled")
@@ -516,8 +568,18 @@ class Downloader:
                             if not chunk:
                                 break
                             written += len(chunk)
+                        if segment.get("key"):
+                            buffer.extend(chunk)
+                            continue
                         handle.write(chunk)
                         counter[0] += len(chunk)
+                        if progress:
+                            elapsed = max(time.monotonic() - begun, 0.001)
+                            progress(counter[0], None, counter[0] / elapsed)
+                    if buffer:
+                        payload = self._decrypt_segment(bytes(buffer), segment)
+                        handle.write(payload)
+                        counter[0] += len(payload)
                         if progress:
                             elapsed = max(time.monotonic() - begun, 0.001)
                             progress(counter[0], None, counter[0] / elapsed)

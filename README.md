@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="nexdl/version.py"><img alt="version" src="https://img.shields.io/badge/version-0.1.0-blue.svg"></a>
+  <a href="nexdl/version.py"><img alt="version" src="https://img.shields.io/badge/version-0.2.0-blue.svg"></a>
   <a href="pyproject.toml"><img alt="python" src="https://img.shields.io/badge/python-%E2%89%A53.10-blue.svg"></a>
   <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-GPL--3.0--or--later-green.svg"></a>
   <a href="pyproject.toml"><img alt="runtime dependencies" src="https://img.shields.io/badge/runtime%20deps-0-brightgreen.svg"></a>
@@ -30,7 +30,7 @@ GitHub Actions workflow that runs the offline suite on every push and PR.
 
 | Badge | Meaning | Source of truth |
 |---|---|---|
-| `version 0.1.0` | Current package version | [`nexdl/version.py`](nexdl/version.py) |
+| `version 0.2.0` | Current package version | [`nexdl/version.py`](nexdl/version.py) |
 | `python ≥3.10` | Minimum supported Python (uses `X \| None` type syntax) | [`pyproject.toml`](pyproject.toml) |
 | `license GPL-3.0-or-later` | Copyleft license; embedding in another project has obligations | [`LICENSE`](LICENSE) |
 | `runtime deps 0` | Only the Python standard library is imported at runtime | [`pyproject.toml`](pyproject.toml) |
@@ -49,8 +49,11 @@ GitHub Actions workflow that runs the offline suite on every push and PR.
 - **Resumable downloads** — `.part` files with HTTP Range where supported.
 - **Subtitles when available** — YouTube caption tracks land in `MediaInfo.subtitles`; save them with `--write-subs` (VTT by default).
 - **Plugin-friendly** — third-party extractors register through the `nexdl.extractors` entry-point group, no fork required.
+- **Playlists** — YouTube playlists/channels resolve to flat entries with
+  `--flat-playlist`, `--playlist-end` and `--download-archive`.
 - **HLS & DASH in pure Python** — segment URLs, init segments and byte ranges
-  are resolved locally; ffmpeg is used only for remuxing/merging.
+  are resolved locally; ffmpeg is used only for remuxing/merging. Encrypted HLS
+  works through a caller-supplied decrypt callback — no keys are bundled.
 - **No bundled secrets** — no private API keys, signing secrets or token
   generators are shipped.
 
@@ -109,6 +112,10 @@ nexdl -a urls.txt --jobs 4 -o "downloads/%(title)s.%(ext)s"
 # download with subtitles (all languages, or a filtered subset)
 nexdl --write-subs "URL"
 nexdl --write-subs --sub-langs en,bn --sub-format vtt "URL"
+
+# playlists: list entries, or download with an archive of finished ids
+nexdl --flat-playlist "https://www.youtube.com/playlist?list=..."
+nexdl --download-archive done.txt --jobs 4 "https://www.youtube.com/@channel"
 ```
 
 ### Library
@@ -148,6 +155,15 @@ bridge. All `timestamp` values are Unix seconds.
 | `--write-subs` | off | Download available subtitle tracks |
 | `--sub-langs` | — | Comma-separated language filter, e.g. `en,bn` (default: all) |
 | `--sub-format` | `vtt` | Subtitle extension/format for saved files |
+| `--list-extractors` | off | Print registered extractors and exit |
+| `--flat-playlist` | off | List playlist entries instead of downloading |
+| `--playlist-end` | — | Download at most N playlist entries |
+| `--download-archive` | — | Skip ids already listed in this file |
+| `--no-playlist` | off | Ignore a playlist id in a watch URL |
+| `--proxy` | — | Proxy URL used for HTTP and HTTPS |
+| `--cookies` | — | Netscape-format cookie file |
+| `--add-headers` | — | Extra `KEY:VALUE` header (repeatable) |
+| `--sleep-requests` | `0.0` | Seconds to wait before each HTTP request |
 | `--timeout` | `20.0` | Network timeout in seconds |
 | `--no-verify` | off | Disable TLS verification |
 | `-q`, `--quiet` | off | Suppress progress output |
@@ -169,7 +185,10 @@ Pass these as keyword arguments to `extract_info(url, **opts)`,
 | `allow_third_party_fallback` | Twitter/X | Opt in to `api.vxtwitter.com` when syndication fails (off by default) |
 | `timeout` | all | Per-call network timeout when no custom `http` client is passed |
 | `subtitles`, `sub_langs`, `sub_format` | Downloader | Write available subtitle tracks (default off, all languages, `vtt`) |
-| `cookiejar`, `proxies` | HttpClient | Stdlib cookie jar / explicit proxy map for host apps |
+| `decrypt_segment` | Downloader | `callback(data, key_attrs) -> bytes` for AES-128 HLS; no keys are bundled |
+| `cookiejar`, `proxies`, `sleep_requests` | HttpClient | Stdlib cookie jar, proxy map and per-request delay for host apps |
+| `twitter_bearer` | Twitter/X | Caller-supplied bearer token used to activate a guest token |
+| `playlist_end` | `extract_playlist` | Limit the number of returned playlist entries |
 
 YouTube formats whose URLs are signature-ciphered are resolved by your own
 solver — NexDL ships no decrypter:
@@ -308,6 +327,35 @@ An entry point may also resolve to a list/tuple of extractor classes. Plugins ar
 registered before `GenericIE`, and broken or unrelated entry points are skipped.
 The registry is assembled at import time, so install plugins before importing
 `nexdl`.
+
+## Playlists
+
+`extract_playlist(url)` resolves a YouTube playlist or channel into ordered flat
+entries (`id`, `title`, `url`); each entry can then be passed to `extract_info()`
+normally. The CLI exposes this as `--flat-playlist`, `--playlist-end`,
+`--download-archive` and `--no-playlist`. Archive files hold one video id per
+line and are updated thread-safely when `--jobs > 1`.
+
+```python
+from nexdl import Downloader, extract_info, extract_playlist
+
+playlist = extract_playlist("https://www.youtube.com/playlist?list=...")
+for entry in playlist.entries[:2]:
+    info = extract_info(entry["url"])
+    Downloader().download(info)
+```
+
+## Known limitations
+
+- Encrypted HLS requires a caller-supplied `decrypt_segment` callback; NexDL
+  bundles no keys and no crypto dependency.
+- Playlist/channel discovery is currently YouTube-only.
+- Subtitles are saved as raw VTT; embedding/transcoding is left to the host app.
+- No DRM, subscription or paywall bypass is attempted.
+- The advisory lint/type-check CI job is non-blocking until verified on a
+  desktop Python (ruff/mypy wheels are unavailable on Android/Termux).
+
+Changes between releases are tracked in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Tests
 

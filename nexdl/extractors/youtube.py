@@ -179,8 +179,8 @@ class YouTubeIE(InfoExtractor):
                 or str_or_none(status.get("messages", [None])[0])
                 or reason
             )
-            if status.get("status") != "LOGIN_REQUIRED":
-                raise ExtractorError(f"YouTube refused playback: {reason}.")
+            # Other non-OK statuses can be client-specific too; try the next
+            # profile before giving up. The combined error is raised below.
         else:
             raise ExtractorError(
                 "YouTube refused playback on clients " + ", ".join(tried)
@@ -255,6 +255,12 @@ class YouTubeIE(InfoExtractor):
             if isinstance(name, dict):
                 name = str_or_none(name.get("simpleText")) or "".join(
                     str(run.get("text") or "") for run in name.get("runs") or []
+                )
+            elif isinstance(name, list):
+                name = "".join(
+                    str(item.get("text") or "")
+                    for item in name
+                    if isinstance(item, dict)
                 )
             subtitles.setdefault(lang, []).append(
                 {

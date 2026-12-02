@@ -5,6 +5,7 @@ from .exceptions import DownloadError, ExtractorError, FormatError, MergeError, 
 from .extractors import EXTRACTORS, extract_info, get_extractor, list_extractors
 from .models import Format, MediaInfo
 from .networking import HttpClient
+from .playlist import PlaylistInfo, extract_playlist, is_playlist_url
 from .version import __version__
 
 __all__ = [
@@ -14,6 +15,9 @@ __all__ = [
     "Format",
     "HttpClient",
     "MediaInfo",
+    "PlaylistInfo",
+    "extract_playlist",
+    "is_playlist_url",
     "DownloadError",
     "ExtractorError",
     "FormatError",

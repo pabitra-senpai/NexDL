@@ -1,0 +1,41 @@
+# Changelog
+
+## 0.2.0 — 2026-12-02
+
+### Fixed
+- Facebook extractor no longer raises `UnboundLocalError` on pages with JSON-LD.
+- `--print url` now prints `webpage_url` instead of an empty string.
+- `deflate` responses are decompressed (gzip was already handled).
+- `to_dict()` deep-copies formats/subtitles; callers can no longer mutate the
+  original `MediaInfo` through the returned dictionary.
+- YouTube `format_decipher` signature is detected with `inspect.signature()`
+  instead of a broad `TypeError` catch.
+- Subtitle reporting reflects files actually written; duplicate languages get
+  numbered filenames instead of overwriting each other.
+- Caption `name` may be a list of runs, not only a dict.
+- YouTube tries the remaining client profiles on recoverable playback errors.
+
+### Added
+- Subtitles: YouTube caption tracks in `MediaInfo.subtitles`, `--write-subs`,
+  `--sub-langs`, `--sub-format` and `Downloader.download(subtitles=...)`.
+- Entry-point plugins: external extractors register under `nexdl.extractors`.
+- HTTP client: caller-supplied cookie jar, proxies and per-call timeout.
+- `best`/`worst` pair separate video + audio streams when no muxed format matches.
+- Bounded-memory parallel HLS/DASH segments and per-segment retries.
+- YouTube playlist/channel discovery (`PlaylistInfo`, `extract_playlist`,
+  `--flat-playlist`, `--playlist-end`, `--download-archive`, `--no-playlist`).
+- Encrypted HLS via caller-supplied `decrypt_segment(data, key_attrs)` callback;
+  no keys are bundled and no crypto dependency is added.
+- CLI: `--list-extractors`, `--proxy`, `--cookies`, `--add-headers`,
+  `--sleep-requests`; batch URL parallelism through `--jobs`.
+- Twitter guest-token activation when a caller supplies `twitter_bearer`.
+- `py.typed` marker (PEP 561) for downstream type checkers.
+
+### Documentation
+- README and ARCHITECTURE updated for all of the above, plus Known limitations.
+
+## 0.1.0 — 2026-12-02
+
+- Initial clean-room release: 9 site extractors plus a generic fallback,
+  dataclass API, yt-dlp-like selectors, resumable HTTP, HLS/DASH without
+  third-party dependencies, CLI and offline test suite.

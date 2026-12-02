@@ -80,6 +80,7 @@ class HttpClient:
     retries: int = 2
     verify: bool = True
     logger: Callable[[str], None] | None = None
+    sleep_requests: float = 0.0
     cookiejar: http.cookiejar.CookieJar | None = None
     proxies: dict[str, str] | None = None
     _ssl_context: Any = field(default=None, repr=False, compare=False)
@@ -148,6 +149,8 @@ class HttpClient:
         last_error: Exception | None = None
         effective_timeout = timeout or self.timeout
         for attempt in range(self.retries + 1):
+            if self.sleep_requests > 0:
+                time.sleep(self.sleep_requests)
             try:
                 if self._opener is not None:
                     return self._opener.open(req, timeout=effective_timeout)
