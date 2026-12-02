@@ -5,19 +5,71 @@
 <h1 align="center">NexDL</h1>
 
 <p align="center">
-  Clean-room, dependency-free Python library for extracting media metadata and
-  downloading videos — built like yt-dlp, with one extractor per site.
+  <strong>Clean-room, dependency-free Python library for extracting media metadata
+  and downloading videos — built like yt-dlp, with one extractor per site.</strong>
+</p>
+
+<p align="center">
+  <a href="nexdl/version.py"><img alt="version" src="https://img.shields.io/badge/version-0.1.0-blue.svg"></a>
+  <a href="pyproject.toml"><img alt="python" src="https://img.shields.io/badge/python-%E2%89%A53.10-blue.svg"></a>
+  <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-GPL--3.0--or--later-green.svg"></a>
+  <a href="pyproject.toml"><img alt="runtime dependencies" src="https://img.shields.io/badge/runtime%20deps-0-brightgreen.svg"></a>
+  <a href="tests/"><img alt="tests" src="https://img.shields.io/badge/tests-27%20offline-brightgreen.svg"></a>
+  <a href="pyproject.toml"><img alt="platforms" src="https://img.shields.io/badge/platforms-Linux%20%7C%20Android%20%7C%20macOS%20%7C%20Windows-lightgrey.svg"></a>
 </p>
 
 > **Why NexDL?** Independent, minimal and easy to extend — one extractor per
-> site, zero third-party runtime dependencies, and a clean dataclass-based API
-> that any app can build on.
+> site, **zero third-party runtime dependencies**, and a clean dataclass-based
+> API that any app can build on.
+
+## What the badges mean
+
+All badges are **static and derived from this repository**, not from an external
+CI service. Update them when you cut a release.
+
+| Badge | Meaning | Source of truth |
+|---|---|---|
+| `version 0.1.0` | Current package version | [`nexdl/version.py`](nexdl/version.py) |
+| `python ≥3.10` | Minimum supported Python (uses `X \| None` type syntax) | [`pyproject.toml`](pyproject.toml) |
+| `license GPL-3.0-or-later` | Copyleft license; embedding in another project has obligations | [`LICENSE`](LICENSE) |
+| `runtime deps 0` | Only the Python standard library is imported at runtime | [`pyproject.toml`](pyproject.toml) |
+| `tests 27 offline` | 27 unit tests, all using fake HTTP clients — no network needed | [`tests/`](tests/) |
+| `platforms …` | Stdlib-only code runs on desktop Python and Termux/Android | [`pyproject.toml`](pyproject.toml) |
+
+## Highlights
+
+- **One extractor per site** — 9 site extractors plus a generic fallback.
+- **Pluggable by design** — add an extractor by subclassing `InfoExtractor` and
+  registering it before `GenericIE`.
+- **Dataclass API** — `MediaInfo` and `Format` serialise straight to JSON for a
+  Flutter/Kotlin/REST bridge.
+- ** yt-dlp-like selectors** — `best`, `worst`, `audio`, `bestvideo+bestaudio`,
+  `best[height<=720]`, `22+140`.
+- **Resumable downloads** — `.part` files with HTTP Range where supported.
+- **HLS & DASH in pure Python** — segment URLs, init segments and byte ranges
+  are resolved locally; ffmpeg is used only for remuxing/merging.
+- **No bundled secrets** — no private API keys, signing secrets or token
+  generators are shipped.
 
 ## Install
 
+From a checkout:
+
 ```bash
 pip install -e .
-# or run straight from the checkout:
+# or
+pip install .
+```
+
+Directly from the repository:
+
+```bash
+pip install git+https://github.com/pabitra-senpai/NexDL.git
+```
+
+Straight from source without installing:
+
+```bash
 python3 -m nexdl --help
 ```
 
@@ -28,14 +80,17 @@ alternate audio renditions and DASH `SegmentTemplate`/`SegmentList` manifests �
 then remuxed with ffmpeg when needed. Encrypted playlists are rejected with
 `DownloadError` instead of producing a broken file.
 
-## CLI
+## Quick start
+
+### CLI
 
 ```bash
 # metadata / formats
 nexdl --info "https://www.youtube.com/watch?v=..."
 nexdl --list-formats "https://www.tiktok.com/@user/video/..."
+nexdl --dump-json "https://vimeo.com/123456789"
 
-# download best available
+# download the best playable (muxed) format
 nexdl -f best -o "%(title)s-%(id)s.%(ext)s" "URL"
 
 # best with height <= 720
@@ -45,11 +100,7 @@ nexdl -f "best[height<=720]" "URL"
 nexdl -f "bestvideo+bestaudio" "URL"
 ```
 
-Useful flags: `--dump-json`, `--format`, `--output`, `--no-merge`,
-`--overwrite`, `--client android|ios|web|tv`, `--po-token`, `--visitor-data`,
-`--quiet`.
-
-## Library
+### Library
 
 ```python
 from nexdl import Downloader, extract_info
@@ -60,50 +111,153 @@ print(info.title, [(f.format_id, f.height) for f in info.formats])
 Downloader().download(info, "clip.%(ext)s", format_spec="best[height<=720]")
 ```
 
-`MediaInfo` and `Format` are plain dataclasses, so they serialise cleanly to
-JSON for a Flutter/Kotlin app through a thin service layer. `to_dict()` now also
-includes `description`, `timestamp`, `subtitles` and `availability`.
+`MediaInfo.to_dict()` includes `id`, `title`, `webpage_url`, `extractor`,
+`thumbnail`, `description`, `duration`, `uploader`, `timestamp`, `is_live`,
+`availability`, `subtitles` and `formats` — ready for a platform channel or REST
+bridge. All `timestamp` values are Unix seconds.
 
-For YouTube formats whose URLs are signature-ciphered, pass your own solver —
-NexDL never bundles a decrypter:
+## CLI reference
+
+| Flag | Default | Purpose |
+|---|---|---|
+| `url` | — | Page or video URL (positional) |
+| `-f`, `--format` | `best` | Format selector |
+| `-o`, `--output` | `%(title)s-%(id)s.%(ext)s` | Output template; supports `%(id)s`, `%(title)s`, `%(uploader)s`, `%(ext)s`, `%(extractor)s` |
+| `--list-formats` | off | Print formats and exit |
+| `--dump-json` | off | Print `to_dict()` as JSON and exit |
+| `--info` | off | Print a short summary and exit |
+| `--no-merge` | off | Do not merge separate audio/video |
+| `--overwrite` | off | Replace existing output files |
+| `--client` | `android` | YouTube client: `android`, `ios`, `web`, `tv` |
+| `--po-token` | — | Caller-supplied PoToken |
+| `--visitor-data` | — | Caller-supplied YouTube visitor data |
+| `--timeout` | `20.0` | Network timeout in seconds |
+| `--no-verify` | off | Disable TLS verification |
+| `-q`, `--quiet` | off | Suppress progress output |
+| `--version` | — | Print version and exit |
+
+## Library options
+
+Pass these as keyword arguments to `extract_info(url, **opts)`:
+
+| Option | Used by | Purpose |
+|---|---|---|
+| `client` | YouTube | Client profile; one of `android`, `ios`, `web`, `tv` |
+| `client_version` | YouTube | Override the client version string |
+| `hl`, `gl` | YouTube | Language and region (`en`, `US`) |
+| `params` | YouTube | Extra InnerTube `params` value |
+| `po_token`, `visitor_data` | YouTube | Caller-supplied token material; never generated or bundled |
+| `format_decipher` | YouTube | `callback(entry) -> URL`; also accepts legacy `callback(url, cipher)` |
+| `allow_third_party_fallback` | Twitter/X | Opt in to `api.vxtwitter.com` when syndication fails (off by default) |
+
+YouTube formats whose URLs are signature-ciphered are resolved by your own
+solver — NexDL ships no decrypter:
 
 ```python
 info = extract_info(
     url,
+    client="android",
+    po_token="<generated by your own app>",
+    visitor_data="<from your own WebView client>",
     format_decipher=lambda entry: "https://.../videoplayback?sig=...",
 )
 ```
 
-The callback receives the raw `streamingData` entry (`dict`) and returns a
-usable URL (or a dict with a `url` key). Older `callback(url, cipher)` callers
-are also accepted. If no callback resolves a ciphered entry, `FormatError` is
-raised with a clear message.
+### Format selectors
+
+| Selector | Result |
+|---|---|
+| `best` / `worst` | Highest / lowest **playable** format; muxed formats are preferred over single-stream ones |
+| `audio`, `bestaudio` | Audio-only formats |
+| `video`, `bestvideo` | Video-only formats (merge with `bestaudio`) |
+| `best[height<=720]` | Filter by `height`, `width`, `tbr` or `fps` with `<=`, `>=`, `==`, `<`, `>` |
+| `best[ext=mp4]` | Filter by `acodec`, `vcodec`, `ext`, `protocol`, `id` or `format_id` |
+| `22`, `id=140` | Select by format id |
+| `22+140`, `bestvideo+bestaudio` | Download two formats; `Downloader` merges them with ffmpeg |
+
+Multiple filters can be combined with `&`, for example `best[height<=720&ext=mp4]`.
+`Downloader.download()` also accepts `progress` as
+`callback(downloaded: int, total: int | None, speed: float)` so a host app can
+drive its own UI.
+
+### Errors
+
+All errors derive from `nexdl.NexDLError`:
+
+| Error | When |
+|---|---|
+| `UnsupportedURL` | No extractor claims the URL |
+| `ExtractorError` | Metadata could not be extracted |
+| `FormatError` | A format exists but cannot be used (ciphered URL, …) |
+| `NetworkError` | HTTP/network failure after retries |
+| `DownloadError` | Transfer or manifest handling failed |
+| `MergeError` | ffmpeg merge/remux failed |
+
+```python
+from nexdl import DownloadError, NexDLError, extract_info
+
+try:
+    info = extract_info(url)
+except NexDLError as exc:
+    print(f"nexdl: {exc}")
+```
 
 ## Supported sites
 
-`youtube`, `tiktok`, `instagram`, `facebook`, `dailymotion`, `vimeo`, `reddit`,
-`twitter`/`x`, `bluesky`, plus a `generic` fallback for pages with JSON-LD,
-`og:video`, `<video>`/`<source>` or direct media URLs.
+| Extractor | Hosts | Method |
+|---|---|---|
+| `youtube` | `youtube.com`, `youtu.be` | InnerTube player API, pluggable PoToken |
+| `tiktok` | `tiktok.com`, `vm/vt.tiktok.com` | Public item-detail endpoint + page fallback |
+| `instagram` | `instagram.com` | JSON-LD + public media info API |
+| `facebook` | `facebook.com`, `fb.watch` | HTML metadata, `data-video-url`, DASH MPD |
+| `dailymotion` | `dailymotion.com`, `dai.ly` | Player metadata endpoint |
+| `vimeo` | `vimeo.com`, `player.vimeo.com` | Player config JSON |
+| `reddit` | `reddit.com`, `redd.it` | Public `.json` endpoint |
+| `twitter` | `twitter.com`, `x.com` | Syndication endpoint, opt-in fallback |
+| `bluesky` | `bsky.app` | AT Protocol XRPC |
+| `generic` | any | JSON-LD, `og:video`, `<video>`/`<source>`, direct media URL |
 
-[data/sites.json](data/sites.json) lists the supported host patterns and marks
-which ones are implemented.
+[`data/sites.json`](data/sites.json) lists host patterns and which sites are
+implemented. See [`RESEARCH.md`](RESEARCH.md) for the public endpoints used.
 
-Twitter/X uses the public syndication endpoint first. The optional third-party
-fallback (`api.vxtwitter.com`) is **disabled by default**; opt in with
-`extract_info(url, allow_third_party_fallback=True)`. All `timestamp` values are
-Unix seconds, including Instagram and Bluesky.
-
-## Design
-
-See [ARCHITECTURE.md](ARCHITECTURE.md). Short version:
+## How it works
 
 ```text
-URL -> extractors.get_extractor() -> InfoExtractor.extract() -> MediaInfo
-                                                          |
-                                            Downloader.select_formats()
-                                                          |
-                                               HTTP / HLS / ffmpeg
+URL -> get_extractor() -> InfoExtractor.extract() -> MediaInfo
+                                                  |
+                                    Downloader.select_formats()
+                                                  |
+                        HTTP / HLS segments / DASH segments / ffmpeg
 ```
+
+1. `get_extractor()` picks the first extractor whose `_VALID_URL` matches;
+   `GenericIE` is deliberately last.
+2. The extractor fetches public metadata and returns one `MediaInfo`. Extractors
+   never touch the filesystem.
+3. `Downloader` resolves a selector, downloads the chosen format(s) and merges
+   with `ffmpeg -c copy` when audio and video are separate.
+4. Progress callbacks receive `(downloaded, total, bytes_per_second)`.
+
+Full design notes: [`ARCHITECTURE.md`](ARCHITECTURE.md).
+
+## Adding an extractor
+
+```python
+from nexdl.extractors.common import InfoExtractor
+
+class ExampleIE(InfoExtractor):
+    IE_NAME = "example"
+    _VALID_URL = r"https?://example\.com/watch\?v=(?P<id>\d+)"
+
+    def _extract(self, match, url, **opts):
+        video_id = match.group("id")
+        data = self._json(f"https://example.com/api/{video_id}")
+        fmt = self._format(data["url"], format_id="0", ext="mp4")
+        return self._build_info(match, url, video_id, data["title"], [fmt])
+```
+
+Register it in [`nexdl/extractors/__init__.py`](nexdl/extractors/__init__.py)
+before `GenericIE`, and add an offline test under [`tests/`](tests/).
 
 ## Tests
 
@@ -111,7 +265,12 @@ URL -> extractors.get_extractor() -> InfoExtractor.extract() -> MediaInfo
 python3 -m unittest discover -s tests -v
 ```
 
-Tests are fully offline (fake HTTP clients).
+Tests are fully offline (fake HTTP clients), so they run on a phone or an
+airplane. The build is standard PEP 517:
+
+```bash
+python3 -m pip wheel . --no-deps
+```
 
 ## Legal / scope
 
@@ -119,7 +278,8 @@ NexDL is an independent implementation intended as a building block for your
 own downloader app. It does not bypass subscriptions, DRM or paywalls, and does
 not ship any site's private API keys, signing secrets or token generators.
 Callers may supply their own PoToken / visitor data through `opts`; NexDL only
-forwards it to the public player request.
+forwards values it is given to the public player request.
 
-Released under **GPL-3.0-or-later** — see [LICENSE](LICENSE). If you embed NexDL
-in another project, you must comply with the GPL's copyleft terms.
+Released under **GPL-3.0-or-later** — see [`LICENSE`](LICENSE). Because the
+license is copyleft, embedding NexDL in another project carries obligations;
+review the license before shipping a proprietary app.
