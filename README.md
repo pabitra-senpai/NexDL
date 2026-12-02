@@ -47,6 +47,8 @@ GitHub Actions workflow that runs the offline suite on every push and PR.
 - ** yt-dlp-like selectors** — `best`, `worst`, `audio`, `bestvideo+bestaudio`,
   `best[height<=720]`, `22+140`.
 - **Resumable downloads** — `.part` files with HTTP Range where supported.
+- **Subtitles when available** — YouTube caption tracks land in `MediaInfo.subtitles`; save them with `--write-subs` (VTT by default).
+- **Plugin-friendly** — third-party extractors register through the `nexdl.extractors` entry-point group, no fork required.
 - **HLS & DASH in pure Python** — segment URLs, init segments and byte ranges
   are resolved locally; ffmpeg is used only for remuxing/merging.
 - **No bundled secrets** — no private API keys, signing secrets or token
@@ -103,6 +105,10 @@ nexdl -f "bestvideo+bestaudio" "URL"
 # one field, or a batch of URLs with 4 parallel segment workers
 nexdl --print title "URL"
 nexdl -a urls.txt --jobs 4 -o "downloads/%(title)s.%(ext)s"
+
+# download with subtitles (all languages, or a filtered subset)
+nexdl --write-subs "URL"
+nexdl --write-subs --sub-langs en,bn --sub-format vtt "URL"
 ```
 
 ### Library
@@ -139,6 +145,9 @@ bridge. All `timestamp` values are Unix seconds.
 | `--client` | `android` | YouTube client: `android`, `ios`, `web`, `tv` |
 | `--po-token` | — | Caller-supplied PoToken |
 | `--visitor-data` | — | Caller-supplied YouTube visitor data |
+| `--write-subs` | off | Download available subtitle tracks |
+| `--sub-langs` | — | Comma-separated language filter, e.g. `en,bn` (default: all) |
+| `--sub-format` | `vtt` | Subtitle extension/format for saved files |
 | `--timeout` | `20.0` | Network timeout in seconds |
 | `--no-verify` | off | Disable TLS verification |
 | `-q`, `--quiet` | off | Suppress progress output |
@@ -146,7 +155,8 @@ bridge. All `timestamp` values are Unix seconds.
 
 ## Library options
 
-Pass these as keyword arguments to `extract_info(url, **opts)`:
+Pass these as keyword arguments to `extract_info(url, **opts)`,
+`Downloader.download(...)` or `HttpClient(...)`, as shown in the second column:
 
 | Option | Used by | Purpose |
 |---|---|---|
@@ -158,6 +168,8 @@ Pass these as keyword arguments to `extract_info(url, **opts)`:
 | `format_decipher` | YouTube | `callback(entry) -> URL`; also accepts legacy `callback(url, cipher)` |
 | `allow_third_party_fallback` | Twitter/X | Opt in to `api.vxtwitter.com` when syndication fails (off by default) |
 | `timeout` | all | Per-call network timeout when no custom `http` client is passed |
+| `subtitles`, `sub_langs`, `sub_format` | Downloader | Write available subtitle tracks (default off, all languages, `vtt`) |
+| `cookiejar`, `proxies` | HttpClient | Stdlib cookie jar / explicit proxy map for host apps |
 
 YouTube formats whose URLs are signature-ciphered are resolved by your own
 solver — NexDL ships no decrypter:
@@ -176,7 +188,7 @@ info = extract_info(
 
 | Selector | Result |
 |---|---|
-| `best` / `worst` | Highest / lowest **playable** format; muxed formats are preferred over single-stream ones |
+| `best` / `worst` | Highest / lowest **playable** format; muxed formats are preferred. If only separate streams match, video + audio are selected together and merged with ffmpeg |
 | `audio`, `bestaudio` | Audio-only formats |
 | `video`, `bestvideo` | Video-only formats (merge with `bestaudio`) |
 | `best[height<=720]` | Filter by `height`, `width`, `tbr` or `fps` with `<=`, `>=`, `==`, `<`, `>` |
@@ -280,6 +292,22 @@ class ExampleIE(InfoExtractor):
 
 Register it in [`nexdl/extractors/__init__.py`](nexdl/extractors/__init__.py)
 before `GenericIE`, and add an offline test under [`tests/`](tests/).
+
+### External extractors (plugins)
+
+You don't have to fork NexDL to add a site. Any installed package can advertise
+its `InfoExtractor` subclasses under the `nexdl.extractors` entry-point group:
+
+```toml
+# your-plugin/pyproject.toml
+[project.entry-points."nexdl.extractors"]
+my_site = "my_package.extractor:MySiteIE"
+```
+
+An entry point may also resolve to a list/tuple of extractor classes. Plugins are
+registered before `GenericIE`, and broken or unrelated entry points are skipped.
+The registry is assembled at import time, so install plugins before importing
+`nexdl`.
 
 ## Tests
 

@@ -5,7 +5,7 @@ replaceable and has no third-party Python dependencies.
 
 ```
 nexdl/
-  networking.py    HttpClient / Response / StreamResponse (urllib + gzip + retries)
+  networking.py    HttpClient / Response / StreamResponse (urllib + gzip/deflate + retries, cookies, proxies)
   utils.py         URL, MIME, ISO-duration, filename, MPD/HLS manifest helpers
   models.py        Format, MediaInfo dataclasses
   exceptions.py    NexDLError hierarchy
@@ -21,7 +21,7 @@ nexdl/
     twitter.py     syndication API + fallback
     bluesky.py     AT Protocol XRPC
     generic.py     JSON-LD / meta / HTML media / regex fallback
-  downloader.py    format selector, resumable HTTP, HLS/DASH segments + ffmpeg merge
+  downloader.py    format selector, resumable HTTP, bounded-parallel HLS/DASH segments, ffmpeg merge, subtitles
   cli.py           command line front end
 ```
 
@@ -36,6 +36,8 @@ nexdl/
    `ffmpeg -c copy`.
 4. Progress callbacks receive `(downloaded, total, bytes_per_second)` so a
    Flutter/Kotlin host can drive its own UI.
+5. With `subtitles=True`, `Downloader._save_subtitles()` writes the tracks from
+   `MediaInfo.subtitles` next to the media file as `.<lang>.<format>`.
 
 ## Adding an extractor
 
@@ -54,7 +56,10 @@ class ExampleIE(InfoExtractor):
 ```
 
 Register it in `nexdl/extractors/__init__.py` (before `GenericIE`) and add a
-test under `tests/`.
+test under `tests/`. External packages can do the same without patching NexDL
+by advertising their class under the `nexdl.extractors` entry-point group;
+`_load_external_extractors()` loads them at import time and inserts them before
+`GenericIE`.
 
 ## Design decisions
 
@@ -72,3 +77,13 @@ test under `tests/`.
 - **HLS/DASH segmentation** — `utils.py` resolves segment URLs, init segments
   and byte ranges; `downloader.py` fetches them with our headers and uses
   ffmpeg only when separate audio/video streams must be merged.
+- **Entry-point plugins** — third-party extractors register via
+  `nexdl.extractors`; the registry is assembled at import time and
+  `GenericIE` always stays last.
+- **Playable `best`** — when no muxed format matches, `best`/`worst` return a
+  video + audio pair so the downloader merges it instead of saving a silent video.
+- **Subtitles** — YouTube caption tracks are exposed in `MediaInfo.subtitles`
+  (JSON-friendly) and written only on request.
+- **Resilient segments** — HLS/DASH segment requests retry with a small
+  backoff; parallel fetches keep at most `2 * max_workers` segments in memory
+  while preserving playlist order.
