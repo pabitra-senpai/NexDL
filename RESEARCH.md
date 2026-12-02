@@ -22,9 +22,10 @@ extractor per service.
 
 ## Native libraries
 
-Download paths in the wild split into **HTTP progressive** and **HLS segment +
-remux**. NexDL models this with `Format.protocol = https|hls|dash` and downloads
-HLS segments in pure Python, optionally remuxing with ffmpeg.
+Download paths in the wild split into **HTTP progressive** and **HLS/DASH
+segment + remux**. NexDL models this with `Format.protocol = https|hls|dash`,
+resolves segment URLs in pure Python (including init segments and byte ranges),
+and remuxes with ffmpeg when audio and video are separate.
 
 ## Public endpoints used
 

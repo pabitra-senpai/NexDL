@@ -21,7 +21,7 @@ nexdl/
     twitter.py     syndication API + fallback
     bluesky.py     AT Protocol XRPC
     generic.py     JSON-LD / meta / HTML media / regex fallback
-  downloader.py    format selector, resumable HTTP download, ffmpeg merge/HLS
+  downloader.py    format selector, resumable HTTP, HLS/DASH segments + ffmpeg merge
   cli.py           command line front end
 ```
 
@@ -69,3 +69,6 @@ test under `tests/`.
 - **Format models are plain dataclasses** — trivially serialisable for a
   platform channel / REST bridge.
 - **Resumable downloads** — `.part` files plus HTTP Range where supported.
+- **HLS/DASH segmentation** — `utils.py` resolves segment URLs, init segments
+  and byte ranges; `downloader.py` fetches them with our headers and uses
+  ffmpeg only when separate audio/video streams must be merged.

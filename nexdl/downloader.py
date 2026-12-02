@@ -13,7 +13,7 @@ from typing import Any, Callable
 from .exceptions import DownloadError, ExtractorError, MergeError
 from .models import Format, MediaInfo
 from .networking import HttpClient
-from .utils import format_template, parse_m3u8_master
+from .utils import format_template, parse_m3u8_master, parse_m3u8_media, parse_mpd
 
 ProgressCallback = Callable[[int, int | None, float], None]
 
@@ -248,6 +248,131 @@ class Downloader:
             if not os.path.exists(path) and os.path.exists(part):
                 pass  # keep partial file so the user can resume
 
+    def _playlist_segments(self, url: str, headers: dict[str, str]) -> list[dict[str, Any]]:
+        """Resolve a media playlist into segment descriptors (init first)."""
+        try:
+            text = self.http.get_text(url, headers=headers)
+        except Exception as exc:
+            raise DownloadError(f"Could not fetch HLS playlist: {exc}") from exc
+        if "#EXT-X-KEY" in text:
+            raise DownloadError("Encrypted HLS playlists are not supported yet")
+
+        variants = parse_m3u8_master(text, url)
+        if variants:
+            chosen = max(variants, key=lambda item: item.get("tbr") or 0)
+            url = chosen["url"]
+            try:
+                text = self.http.get_text(url, headers=headers)
+            except Exception as exc:
+                raise DownloadError(f"Could not fetch HLS variant: {exc}") from exc
+            if "#EXT-X-KEY" in text:
+                raise DownloadError("Encrypted HLS playlists are not supported yet")
+
+        segments: list[dict[str, Any]] = []
+        init_url: str | None = None
+        pending_range: str | None = None
+        last_offset = 0
+        for line in text.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            if line.startswith("#EXT-X-MAP"):
+                match = re.search(r'URI="([^"]+)"', line)
+                if match:
+                    init_url = urllib.parse.urljoin(url, match.group(1))
+                continue
+            if line.startswith("#"):
+                byte_range = re.match(r"#EXT-X-BYTERANGE:(\d+)(?:@(\d+))?", line)
+                if byte_range:
+                    length = int(byte_range.group(1))
+                    offset = int(byte_range.group(2)) if byte_range.group(2) else last_offset
+                    pending_range = f"bytes={offset}-{offset + length - 1}"
+                    last_offset = offset + length
+                continue
+            segments.append({"url": urllib.parse.urljoin(url, line), "range": pending_range})
+            pending_range = None
+        if init_url:
+            segments.insert(0, {"url": init_url, "range": None})
+        if not segments:
+            raise DownloadError("HLS playlist contains no segments")
+        return segments
+
+    def _write_segments(
+        self,
+        segments: list[dict[str, Any]],
+        handle: Any,
+        headers: dict[str, str],
+        progress: ProgressCallback | None,
+        begun: float,
+        counter: list[int],
+    ) -> None:
+        """Write segments to an open file, honouring byte ranges."""
+        for index, segment in enumerate(segments, 1):
+            seg_headers = dict(headers)
+            if segment.get("range"):
+                seg_headers["Range"] = segment["range"]
+            try:
+                with self.http.open(segment["url"], headers=seg_headers) as response:
+                    if response.status >= 400:
+                        raise DownloadError(f"HTTP {response.status} for segment {index}")
+                    if segment.get("range") and response.status != 206:
+                        raise DownloadError(f"Server ignored Range for segment {index}")
+                    limit: int | None = None
+                    if segment.get("range"):
+                        first, last = segment["range"][6:].split("-", 1)
+                        limit = int(last) - int(first) + 1
+                    written = 0
+                    for chunk in response.iter_content(self.chunk_size):
+                        if not chunk:
+                            continue
+                        if limit is not None:
+                            chunk = chunk[: limit - written]
+                            if not chunk:
+                                break
+                            written += len(chunk)
+                        handle.write(chunk)
+                        counter[0] += len(chunk)
+                        if progress:
+                            elapsed = max(time.monotonic() - begun, 0.001)
+                            progress(counter[0], None, counter[0] / elapsed)
+            except DownloadError:
+                raise
+            except Exception as exc:
+                raise DownloadError(f"Segment {index}/{len(segments)} failed: {exc}") from exc
+
+    def _remux_or_save(
+        self,
+        parts: list[str],
+        path: str,
+        overwrite: bool,
+        *,
+        audio_index: int | None = None,
+    ) -> str:
+        """Remux one or two part files into the final output."""
+        if os.path.exists(path) and not overwrite:
+            raise DownloadError(f"Output already exists: {path} (use overwrite=True)")
+        if not (self.ffmpeg and shutil.which(self.ffmpeg)):
+            if audio_index is not None or len(parts) > 1:
+                raise MergeError("ffmpeg is required to merge separate audio/video streams")
+            os.replace(parts[0], path)
+            return path
+        command = [self.ffmpeg, "-hide_banner", "-loglevel", "error", "-y"]
+        for part in parts:
+            command.extend(["-i", part])
+        command.extend(["-c", "copy", "-movflags", "+faststart"])
+        if audio_index is not None:
+            command.extend(["-bsf:a", "aac_adtstoasc"])
+        command.append(path)
+        result = subprocess.run(command, capture_output=True, text=True)
+        if result.returncode != 0:
+            raise MergeError(f"ffmpeg failed: {result.stderr.strip()}")
+        for part in parts:
+            try:
+                os.remove(part)
+            except OSError:
+                pass
+        return path
+
     def _save_manifest(
         self,
         fmt: Format,
@@ -255,112 +380,125 @@ class Downloader:
         overwrite: bool = False,
         progress: ProgressCallback | None = None,
     ) -> str:
-        """Download an HLS playlist segment-by-segment, then remux with ffmpeg.
-
-        Fetching segments ourselves (instead of handing the URL to ffmpeg)
-        keeps API-style headers such as Referer under our control — many CDNs
-        reject ffmpeg's default HTTP headers.
-        """
-        if fmt.ext == "mpd" or fmt.protocol == "dash":
-            raise DownloadError(
-                "DASH manifests are not downloaded directly; select a progressive "
-                "format or an HLS variant instead"
-            )
+        """Download an HLS/DASH manifest segment-by-segment, then remux."""
         if os.path.exists(path) and not overwrite:
             raise DownloadError(f"Output already exists: {path} (use overwrite=True)")
         headers = dict(fmt.http_headers)
+        if fmt.protocol == "dash" or fmt.ext == "mpd":
+            return self._save_dash(fmt, path, overwrite, progress)
+
         try:
             master = self.http.get_text(fmt.url, headers=headers)
         except Exception as exc:
             raise DownloadError(f"Could not fetch HLS playlist: {exc}") from exc
 
-        # A separate audio rendition cannot be concatenated with video segments.
-        # Fail loudly instead of producing a silent file.
-        for line in master.splitlines():
-            if (
-                line.startswith("#EXT-X-MEDIA")
-                and re.search(r"TYPE\s*=\s*AUDIO", line, re.I)
-                and re.search(r"URI\s*=", line, re.I)
-            ):
-                raise DownloadError(
-                    "HLS master playlist has a separate audio rendition; "
-                    "NexDL cannot merge it yet. Select a progressive format or "
-                    "an HLS variant whose audio is in-band."
-                )
-
+        audio_renditions = [
+            item for item in parse_m3u8_media(master, fmt.url)
+            if item["type"] == "AUDIO"
+        ]
+        audio = next(
+            (item for item in audio_renditions if item["default"]),
+            audio_renditions[0] if audio_renditions else None,
+        )
         variants = parse_m3u8_master(master, fmt.url)
         if variants:
-            chosen = max(variants, key=lambda item: item.get("tbr") or 0)
-            playlist_url = chosen["url"]
-            try:
-                master = self.http.get_text(playlist_url, headers=headers)
-            except Exception as exc:
-                raise DownloadError(f"Could not fetch HLS variant: {exc}") from exc
+            matching = [
+                item for item in variants
+                if audio and item.get("audio_group") == audio["group_id"]
+            ]
+            chosen = max(matching or variants, key=lambda item: item.get("tbr") or 0)
+            video_url = chosen["url"]
         else:
-            playlist_url = fmt.url
+            video_url = fmt.url
 
-        if "#EXT-X-KEY" in master:
-            raise DownloadError("Encrypted HLS playlists are not supported yet")
-
-        segment_urls: list[str] = []
-        for line in master.splitlines():
-            line = line.strip()
-            if not line or line.startswith("#"):
-                match = re.match(r"#EXT-X-MAP:.*?URI=\"([^\"]+)\"", line)
-                if match:
-                    segment_urls.append(urllib.parse.urljoin(playlist_url, match.group(1)))
-                continue
-            segment_urls.append(urllib.parse.urljoin(playlist_url, line))
-        if not segment_urls:
-            raise DownloadError("HLS playlist contains no segments")
+        video_segments = self._playlist_segments(video_url, headers)
+        audio_segments = self._playlist_segments(audio["url"], headers) if audio else None
+        if audio_segments and not (self.ffmpeg and shutil.which(self.ffmpeg)):
+            raise MergeError("ffmpeg is required to merge a separate HLS audio rendition")
 
         part = path + ".part"
+        apart = path + ".audio.part"
         begun = time.monotonic()
-        downloaded = 0
+        counter = [0]
         try:
             with open(part, "wb") as handle:
-                for index, segment_url in enumerate(segment_urls, 1):
+                self._write_segments(video_segments, handle, headers, progress, begun, counter)
+            if audio_segments:
+                with open(apart, "wb") as handle:
+                    self._write_segments(audio_segments, handle, headers, progress, begun, counter)
+                return self._remux_or_save([part, apart], path, overwrite, audio_index=1)
+            return self._remux_or_save([part], path, overwrite)
+        finally:
+            for temporary in (part, apart):
+                if os.path.exists(temporary):
                     try:
-                        with self.http.open(segment_url, headers=headers) as response:
-                            if response.status >= 400:
-                                raise DownloadError(f"HTTP {response.status} for segment {index}")
-                            for chunk in response.iter_content(self.chunk_size):
-                                if not chunk:
-                                    continue
-                                handle.write(chunk)
-                                downloaded += len(chunk)
-                                if progress:
-                                    elapsed = max(time.monotonic() - begun, 0.001)
-                                    progress(downloaded, None, downloaded / elapsed)
-                    except DownloadError:
-                        raise
-                    except Exception as exc:
-                        raise DownloadError(f"Segment {index}/{len(segment_urls)} failed: {exc}") from exc
-            if os.path.getsize(part) == 0:
-                raise DownloadError("HLS download produced an empty file")
-            if self.ffmpeg and shutil.which(self.ffmpeg):
-                command = [
-                    self.ffmpeg,
-                    "-hide_banner",
-                    "-loglevel",
-                    "error",
-                    "-y",
-                    "-i",
-                    part,
-                    "-c",
-                    "copy",
-                    "-bsf:a",
-                    "aac_adtstoasc",
-                    path,
-                ]
-                result = subprocess.run(command, capture_output=True, text=True)
-                if result.returncode != 0:
-                    raise DownloadError(f"ffmpeg remux failed: {result.stderr.strip()}")
-                os.remove(part)
-            else:
-                os.replace(part, path)
-            return path
-        except Exception:
-            if os.path.exists(part) and os.path.exists(path):
-                os.remove(part)
-            raise
+                        os.remove(temporary)
+                    except OSError:
+                        pass
+
+    def _save_dash(
+        self,
+        fmt: Format,
+        path: str,
+        overwrite: bool,
+        progress: ProgressCallback | None,
+    ) -> str:
+        """Download DASH segments (BaseURL/SegmentTemplate/SegmentList)."""
+        headers = dict(fmt.http_headers)
+        try:
+            manifest = self.http.get_text(fmt.url, headers=headers)
+        except Exception as exc:
+            raise DownloadError(f"Could not fetch DASH manifest: {exc}") from exc
+        entries = parse_mpd(manifest, fmt.url)
+        if not entries:
+            raise DownloadError("DASH manifest contains no representations")
+
+        if fmt.segment_urls:
+            video: dict[str, Any] | None = dict(fmt.__dict__)
+            audio: dict[str, Any] | None = None
+        else:
+            best = lambda items: max(items, key=lambda item: item.get("tbr") or 0) if items else None
+            videos = [item for item in entries if item.get("vcodec") not in (None, "", "none")]
+            audios = [
+                item for item in entries
+                if item.get("vcodec") in (None, "", "none")
+                and item.get("acodec") not in (None, "", "none")
+            ]
+            video = best(videos)
+            audio = best(audios)
+            if video is None and audio is not None:
+                video, audio = audio, None
+        if not video or not video.get("segment_urls"):
+            raise DownloadError("DASH representation has no downloadable segments")
+        if audio and not audio.get("segment_urls"):
+            audio = None
+
+        part = path + ".part"
+        apart = path + ".audio.part"
+        begun = time.monotonic()
+        counter = [0]
+
+        def fetch(entry: dict[str, Any], filename: str) -> None:
+            descriptors: list[dict[str, Any]] = []
+            if entry.get("init_url"):
+                descriptors.append({"url": entry["init_url"], "range": None})
+            descriptors.extend(
+                {"url": segment_url, "range": None}
+                for segment_url in entry["segment_urls"]
+            )
+            with open(filename, "wb") as handle:
+                self._write_segments(descriptors, handle, headers, progress, begun, counter)
+
+        try:
+            fetch(video, part)
+            if audio:
+                fetch(audio, apart)
+                return self._remux_or_save([part, apart], path, overwrite, audio_index=1)
+            return self._remux_or_save([part], path, overwrite)
+        finally:
+            for temporary in (part, apart):
+                if os.path.exists(temporary):
+                    try:
+                        os.remove(temporary)
+                    except OSError:
+                        pass

@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import html
+import math
 import os
 import re
 import urllib.parse
 from datetime import datetime, timezone
-from typing import Any, Iterable
+from typing import Any
 
 _URL_RE = re.compile(r"^https?://", re.I)
 _ILLEGAL_FILENAME = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
@@ -177,35 +178,138 @@ def parse_json_ld(html_text: str) -> list[dict[str, Any]]:
     return out
 
 
-def _iter_tags(xml_text: str, tag: str) -> Iterable[dict[str, Any]]:
-    """Tiny namespace-agnostic XML tag iterator (enough for MPD manifests)."""
-    import xml.etree.ElementTree as ET
+def _local_name(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1].lower()
 
-    try:
-        root = ET.fromstring(xml_text)
-    except ET.ParseError:
-        return []
-    result = []
-    for elem in root.iter():
-        local = elem.tag.rsplit("}", 1)[-1].lower()
-        if local != tag.lower():
-            continue
-        attrs = {k.rsplit("}", 1)[-1]: v for k, v in elem.attrib.items()}
-        text = (elem.text or "").strip()
-        result.append({"attrs": attrs, "text": text, "elem": elem})
-    return result
+
+def _mpd_parents(root: Any) -> dict[Any, Any]:
+    return {child: parent for parent in root.iter() for child in parent}
+
+
+def _mpd_inherited(elem: Any, parents: dict[Any, Any], name: str) -> Any | None:
+    """Find a child element on ``elem`` or any ancestor (Period/AdaptationSet)."""
+    node: Any | None = elem
+    while node is not None:
+        for child in node:
+            if _local_name(child.tag) == name.lower():
+                return child
+        node = parents.get(node)
+    return None
+
+
+def _mpd_substitute(template: str, rep_id: str, bandwidth: int | None, number: int, time: int) -> str:
+    return (
+        template.replace("$RepresentationID$", rep_id)
+        .replace("$Bandwidth$", str(bandwidth or 0))
+        .replace("$Number$", str(number))
+        .replace("$Time$", str(time))
+    )
+
+
+def _mpd_segments(
+    elem: Any,
+    parents: dict[Any, Any],
+    attrs: dict[str, str],
+    base_url: str,
+    duration_ms: int,
+) -> tuple[list[str], str | None]:
+    """Resolve segment URLs from SegmentTemplate/SegmentList (or none)."""
+    rep_id = attrs.get("id") or ""
+    bandwidth = int_or_none(attrs.get("bandwidth"))
+
+    def resolve(template: str) -> str:
+        return urllib.parse.urljoin(base_url, html.unescape(template))
+
+    template = _mpd_inherited(elem, parents, "SegmentTemplate")
+    if template is not None:
+        tattrs = {_local_name(k): v for k, v in template.attrib.items()}
+        media = tattrs.get("media")
+        if not media:
+            return [], None
+        timescale = int_or_none(tattrs.get("timescale")) or 1
+        start_number = int_or_none(tattrs.get("startNumber")) or 1
+        init = tattrs.get("initialization")
+        init_url = resolve(_mpd_substitute(init, rep_id, bandwidth, 0, 0)) if init else None
+        urls: list[str] = []
+        timeline = None
+        for child in template:
+            if _local_name(child.tag) == "segmenttimeline":
+                timeline = child
+                break
+        if timeline is not None:
+            time = 0
+            number = start_number
+            for entry in timeline:
+                if _local_name(entry.tag) != "s":
+                    continue
+                sattrs = {_local_name(k): v for k, v in entry.attrib.items()}
+                if sattrs.get("t") is not None:
+                    time = int_or_none(sattrs["t"]) or 0
+                seg_duration = int_or_none(sattrs.get("d")) or 0
+                repeat = int_or_none(sattrs.get("r")) or 0
+                for _ in range(repeat + 1):
+                    urls.append(resolve(_mpd_substitute(media, rep_id, bandwidth, number, time)))
+                    number += 1
+                    time += seg_duration
+        else:
+            seg_duration = int_or_none(tattrs.get("duration"))
+            if not seg_duration:
+                return [], init_url
+            if not duration_ms:
+                return [], init_url
+            total_ticks = duration_ms * timescale / 1000
+            count = max(1, math.ceil(total_ticks / seg_duration))
+            for index in range(count):
+                number = start_number + index
+                urls.append(resolve(_mpd_substitute(media, rep_id, bandwidth, number, 0)))
+        return urls, init_url
+
+    segment_list = _mpd_inherited(elem, parents, "SegmentList")
+    if segment_list is not None:
+        urls = []
+        init_url = None
+        for child in segment_list:
+            local = _local_name(child.tag)
+            if local == "initialization":
+                source = child.attrib.get("sourceURL")
+                if source:
+                    init_url = resolve(source)
+            elif local == "segmenturl":
+                media = child.attrib.get("media")
+                if media:
+                    urls.append(resolve(media))
+        return urls, init_url
+    return [], None
 
 
 def parse_mpd(manifest: str, base_url: str = "") -> list[dict[str, Any]]:
-    """Parse a DASH MPD into format dictionaries (BaseURL only, no segments)."""
+    """Parse a DASH MPD into format dictionaries (BaseURL/SegmentTemplate/SegmentList)."""
+    import xml.etree.ElementTree as ET
+
+    try:
+        root = ET.fromstring(manifest)
+    except ET.ParseError:
+        return []
+    parents = _mpd_parents(root)
+    duration_seconds = parse_duration(root.attrib.get("mediaPresentationDuration")) or 0
+    duration_ms = int(duration_seconds * 1000)
     formats: list[dict[str, Any]] = []
-    for rep in _iter_tags(manifest, "Representation"):
-        attrs = rep["attrs"]
-        base = rep["elem"].find(".//{*}BaseURL")
-        url = (base.text or "").strip() if base is not None else rep["text"]
+    for elem in root.iter():
+        if _local_name(elem.tag) != "representation":
+            continue
+        attrs = {_local_name(key): value for key, value in elem.attrib.items()}
+        base_el = elem.find(".//{*}BaseURL")
+        if base_el is None:
+            base_el = _mpd_inherited(elem, parents, "BaseURL")
+        base_text = (base_el.text or "").strip() if base_el is not None else ""
+        segment_base = urllib.parse.urljoin(base_url, html.unescape(base_text)) if base_text else base_url
+        segment_urls, init_url = _mpd_segments(elem, parents, attrs, segment_base, duration_ms)
+        direct_url = urllib.parse.urljoin(base_url, html.unescape(base_text)) if base_text else ""
+        url = init_url or (
+            segment_urls[0] if segment_urls else (direct_url or (elem.text or "").strip())
+        )
         if not url:
             continue
-        url = urllib.parse.urljoin(base_url, html.unescape(url))
         mime = attrs.get("mimeType", attrs.get("mime", ""))
         ext, codecs = codecs_from_mime(mime)
         formats.append(
@@ -213,7 +317,7 @@ def parse_mpd(manifest: str, base_url: str = "") -> list[dict[str, Any]]:
                 "url": url,
                 "format_id": attrs.get("id") or str(len(formats)),
                 "ext": ext,
-                "protocol": "https",
+                "protocol": "dash" if segment_urls else "https",
                 "width": int_or_none(attrs.get("width")),
                 "height": int_or_none(attrs.get("height")),
                 "fps": float_or_none(attrs.get("frameRate")),
@@ -222,6 +326,8 @@ def parse_mpd(manifest: str, base_url: str = "") -> list[dict[str, Any]]:
                 "acodec": "none" if mime.startswith("video/") else (codecs.split(",")[-1] if codecs else None),
                 "format_note": attrs.get("FBQualityLabel") or attrs.get("qualityLabel") or mime,
                 "http_headers": {},
+                "segment_urls": segment_urls,
+                "init_url": init_url,
             }
         )
     return formats
@@ -257,10 +363,38 @@ def parse_m3u8_master(manifest: str, base_url: str = "") -> list[dict[str, Any]]
                     "tbr": int_or_none(current.get("bandwidth"), scale=0.001),
                     "format_note": "HLS" + (f" {height}p" if height else ""),
                     "http_headers": {},
+                    "audio_group": (current.get("audio") or "").strip('"'),
                 }
             )
             current = {}
     return formats
+
+
+def parse_m3u8_media(manifest: str, base_url: str = "") -> list[dict[str, Any]]:
+    """Parse #EXT-X-MEDIA entries (alternate audio/subtitle renditions)."""
+    out: list[dict[str, Any]] = []
+    for line in (manifest or "").splitlines():
+        line = line.strip()
+        if not line.startswith("#EXT-X-MEDIA:"):
+            continue
+        attrs: dict[str, str] = {}
+        for part in line[len("#EXT-X-MEDIA:") :].split(","):
+            if "=" in part:
+                key, value = part.split("=", 1)
+                attrs[key.strip().lower()] = value.strip()
+        uri = attrs.get("uri", "").strip('"')
+        if not uri:
+            continue
+        out.append(
+            {
+                "type": attrs.get("type", "").upper(),
+                "name": attrs.get("name", "").strip('"'),
+                "group_id": attrs.get("group-id", "").strip('"'),
+                "default": attrs.get("default", "").upper() == "YES",
+                "url": urllib.parse.urljoin(base_url, html.unescape(uri)),
+            }
+        )
+    return out
 
 
 def format_bytes(num: int | None) -> str:

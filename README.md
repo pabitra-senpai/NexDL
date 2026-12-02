@@ -21,11 +21,12 @@ pip install -e .
 python3 -m nexdl --help
 ```
 
-No third-party Python dependencies. `ffmpeg` is optional and only needed for
-merging separate audio/video formats; HLS playlists are downloaded segment by
-segment in pure Python and remuxed if ffmpeg exists. HLS playlists with a
-separate audio rendition and encrypted playlists are not supported: NexDL raises
-`DownloadError` instead of silently producing a silent or broken file.
+No third-party Python dependencies. `ffmpeg` is optional for progressive
+downloads, but required when audio and video arrive as separate streams. HLS and
+DASH manifests are downloaded segment by segment in pure Python — including HLS
+alternate audio renditions and DASH `SegmentTemplate`/`SegmentList` manifests —
+then remuxed with ffmpeg when needed. Encrypted playlists are rejected with
+`DownloadError` instead of producing a broken file.
 
 ## CLI
 

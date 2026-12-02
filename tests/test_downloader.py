@@ -4,7 +4,7 @@ import unittest
 from typing import Any, Iterator
 
 from nexdl.downloader import Downloader, select_formats
-from nexdl.exceptions import DownloadError
+from nexdl.exceptions import DownloadError, MergeError
 from nexdl.models import Format, MediaInfo
 from nexdl.networking import HttpClient, StreamResponse
 from nexdl.utils import parse_duration, parse_m3u8_master, parse_mpd, sanitize_filename
@@ -140,14 +140,33 @@ class _RangeClient(_StreamClient):
         return True
 
 
-class _HlsAudioClient(HttpClient):
+class _PlaylistClient(HttpClient):
+    def __init__(self, playlists: dict[str, str]) -> None:
+        super().__init__()
+        self.playlists = playlists
+
     def get_text(self, url: str, **kwargs: Any) -> str:
-        return (
-            "#EXTM3U\n"
-            '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="en",URI="audio.m3u8"\n'
-            '#EXT-X-STREAM-INF:BANDWIDTH=1280000,RESOLUTION=1280x720,AUDIO="aud"\n'
-            "720.m3u8\n"
-        )
+        return self.playlists.get(url, "")
+
+    def open(self, url: str, headers: dict[str, str] | None = None, method: str = "GET", start: int = 0) -> StreamResponse:
+        return _FakeStream(("SEG:" + url.rsplit("/", 1)[-1]).encode())
+
+
+_MASTER_WITH_AUDIO = (
+    "#EXTM3U\n"
+    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="en",DEFAULT=YES,URI="audio.m3u8"\n'
+    '#EXT-X-STREAM-INF:BANDWIDTH=1280000,RESOLUTION=1280x720,AUDIO="aud"\n'
+    "video.m3u8\n"
+)
+
+_DASH_MPD = """<MPD mediaPresentationDuration="PT4S">
+  <Period><AdaptationSet mimeType="video/mp4">
+    <SegmentTemplate media="seg-$Number$.m4s" initialization="init.mp4"
+                     timescale="1" duration="2" startNumber="1"/>
+    <Representation id="v" bandwidth="1000000" width="640" height="360"
+                    codecs="avc1.4d401f"/>
+  </AdaptationSet></Period>
+</MPD>"""
 
 
 class DownloadTests(unittest.TestCase):
@@ -225,7 +244,14 @@ class DownloadTests(unittest.TestCase):
             HttpClient().open("https://example.com/v.mp4", start=7)
         self.assertEqual(captured.get("range"), "bytes=7-")
 
-    def test_hls_separate_audio_rejected(self) -> None:
+    def test_hls_separate_audio_needs_ffmpeg(self) -> None:
+        client = _PlaylistClient(
+            {
+                "https://example.com/master.m3u8": _MASTER_WITH_AUDIO,
+                "https://example.com/video.m3u8": "#EXTM3U\n#EXTINF:4,\nv1.ts\n",
+                "https://example.com/audio.m3u8": "#EXTM3U\n#EXTINF:4,\na1.ts\n",
+            }
+        )
         info = MediaInfo(
             id="hls2",
             title="HLS audio",
@@ -233,10 +259,64 @@ class DownloadTests(unittest.TestCase):
             formats=[Format("https://example.com/master.m3u8", "0", ext="m3u8", protocol="hls")],
         )
         with tempfile.TemporaryDirectory() as tmp:
-            with self.assertRaisesRegex(DownloadError, "separate audio rendition"):
-                Downloader(http=_HlsAudioClient(), ffmpeg=None).download(
-                    info, os.path.join(tmp, "x.mp4")
-                )
+            with self.assertRaisesRegex(MergeError, "ffmpeg is required"):
+                Downloader(http=client, ffmpeg=None).download(info, os.path.join(tmp, "x.mp4"))
+
+    def test_hls_separate_audio_merged(self) -> None:
+        from unittest.mock import patch
+
+        client = _PlaylistClient(
+            {
+                "https://example.com/master.m3u8": _MASTER_WITH_AUDIO,
+                "https://example.com/video.m3u8": "#EXTM3U\n#EXTINF:4,\nv1.ts\n",
+                "https://example.com/audio.m3u8": "#EXTM3U\n#EXTINF:4,\na1.ts\n",
+            }
+        )
+        info = MediaInfo(
+            id="hls3",
+            title="HLS audio",
+            webpage_url="https://example.com",
+            formats=[Format("https://example.com/master.m3u8", "0", ext="m3u8", protocol="hls")],
+        )
+        def fake_run(command: list[str], **kwargs: Any) -> Any:
+            with open(command[-1], "wb") as handle:  # ffmpeg writes the final file
+                handle.write(b"MERGED")
+            return type("Result", (), {"returncode": 0, "stderr": ""})()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "x.mp4")
+            with patch("nexdl.downloader.shutil.which", return_value="/usr/bin/ffmpeg"), patch(
+                "nexdl.downloader.subprocess.run", side_effect=fake_run
+            ) as run:
+                Downloader(http=client, ffmpeg="ffmpeg").download(info, path)
+            self.assertTrue(os.path.exists(path))
+            command = run.call_args[0][0]
+            self.assertEqual(command.count("-i"), 2)
+
+    def test_dash_segment_template_download(self) -> None:
+        entries = parse_mpd(_DASH_MPD, "https://example.com/dash/")
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(len(entries[0]["segment_urls"]), 2)
+        self.assertEqual(entries[0]["init_url"], "https://example.com/dash/init.mp4")
+        entry = entries[0]
+        fmt = Format(
+            "https://example.com/dash/manifest.mpd",
+            entry["format_id"],
+            ext="mpd",
+            protocol="dash",
+            segment_urls=entry["segment_urls"],
+            init_url=entry["init_url"],
+        )
+        info = MediaInfo(id="d1", title="DASH", webpage_url="https://example.com", formats=[fmt])
+        client = _PlaylistClient({"https://example.com/dash/manifest.mpd": _DASH_MPD})
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "dash.mp4")
+            Downloader(http=client, ffmpeg=None).download(info, path)
+            with open(path, "rb") as handle:
+                data = handle.read()
+            self.assertIn(b"SEG:init.mp4", data)
+            self.assertIn(b"SEG:seg-1.m4s", data)
+            self.assertIn(b"SEG:seg-2.m4s", data)
 
 
 if __name__ == "__main__":

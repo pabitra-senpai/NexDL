@@ -22,6 +22,8 @@ class Format:
     format_note: str | None = None
     http_headers: dict[str, str] = field(default_factory=dict)
     source: str | None = None  # e.g. "youtube:android", "tiktok:api"
+    segment_urls: list[str] = field(default_factory=list)  # DASH/HLS segment URLs
+    init_url: str | None = None  # initialization segment (fMP4)
 
     @property
     def has_video(self) -> bool:
