@@ -24,6 +24,8 @@ class RegistryTests(unittest.TestCase):
             ("https://youtube.com/shorts/dQw4w9WgXcQ", YouTubeIE),
             ("https://www.tiktok.com/@user/video/7123456789012345678", TikTokIE),
             ("https://vm.tiktok.com/ZMabcdef/", TikTokIE),
+            ("https://www.tiktok.com/t/ZMabcdef/", TikTokIE),
+            ("https://www.tiktok.com/terms-of-service", GenericIE),
             ("https://www.instagram.com/reel/ABC123xyz/", InstagramIE),
             ("https://www.facebook.com/watch?v=123456789", FacebookIE),
             ("https://fb.watch/abcXYZ/", FacebookIE),

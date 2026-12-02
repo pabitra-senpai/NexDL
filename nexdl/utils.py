@@ -6,6 +6,7 @@ import html
 import os
 import re
 import urllib.parse
+from datetime import datetime, timezone
 from typing import Any, Iterable
 
 _URL_RE = re.compile(r"^https?://", re.I)
@@ -135,17 +136,17 @@ def search_regex(
         return default
 
 
-def unescape_json_string(value: str | None) -> str | None:
-    """Decode a JSON string that was embedded in HTML (possibly double escaped)."""
+def parse_iso_timestamp(value: Any) -> int | None:
+    """Parse an ISO-8601 date/datetime into a Unix timestamp."""
     if not value:
         return None
     try:
-        import json
-
-        decoded = json.loads('"%s"' % value.replace('"', '\\"'))
-        return decoded
-    except Exception:
-        return html.unescape(value)
+        parsed = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return int(parsed.timestamp())
+    except (TypeError, ValueError):
+        return None
 
 
 def parse_json_ld(html_text: str) -> list[dict[str, Any]]:

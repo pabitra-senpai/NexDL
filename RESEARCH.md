@@ -42,8 +42,9 @@ HLS segments in pure Python, optionally remuxing with ffmpeg.
 - Facebook: `https://www.facebook.com/api/graphql`, `m.facebook.com` DASH manifests
 - Bluesky: `https://public.api.bsky.app/xrpc/app.bsky.feed.getPostThread`
 
-NexDL never calls third-party "extract for me" proxy services; it fetches only
-the public endpoints above.
+NexDL never calls third-party "extract for me" proxy services by default; it
+fetches only the public endpoints above. The optional Twitter/X fallback
+(`api.vxtwitter.com`) is opt-in via `allow_third_party_fallback=True`.
 
 ## Host patterns
 

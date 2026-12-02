@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import html
-import json
 import re
 from abc import ABC, abstractmethod
 from typing import Any, Match
@@ -125,15 +124,6 @@ class InfoExtractor(ABC):
         from ..utils import parse_duration
 
         return parse_duration(ld.get("duration"))
-
-    def _json_attr(self, text: str, key: str) -> Any:
-        raw = search_regex(r'"' + re.escape(key) + r'"\s*:\s*("(?:\\.|[^"\\])*"|\{.*?\}|\[.*?\]|\d+|true|false|null)', text, key)
-        if raw is None:
-            return None
-        try:
-            return json.loads(raw)
-        except Exception:
-            return raw
 
     def _int(self, value: Any, scale: float = 1) -> int | None:
         return int_or_none(value, scale)

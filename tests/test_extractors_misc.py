@@ -1,6 +1,9 @@
 import unittest
+from datetime import datetime, timezone
+from typing import Any
 
-from nexdl.extractors import DailymotionIE, GenericIE, InstagramIE, TikTokIE
+from nexdl.exceptions import ExtractorError
+from nexdl.extractors import BlueskyIE, DailymotionIE, GenericIE, InstagramIE, TikTokIE, TwitterIE
 
 from tests.fakes import FakeHttpClient
 
@@ -39,6 +42,7 @@ class InstagramTests(unittest.TestCase):
         <script type="application/ld+json">
         {"@type":"VideoObject","headline":"My reel","contentUrl":"https://cdn.instagram.com/v.mp4",
          "thumbnailUrl":"https://cdn.instagram.com/p.jpg","duration":"PT0M30S",
+         "uploadDate":"2025-03-12T10:00:00Z",
          "author":{"name":"bob"}}
         </script></head></html>"""
         http = FakeHttpClient(text=page)
@@ -47,6 +51,10 @@ class InstagramTests(unittest.TestCase):
         self.assertEqual(info.duration, 30)
         self.assertEqual(info.formats[0].ext, "mp4")
         self.assertEqual(info.uploader, "bob")
+        self.assertEqual(
+            info.timestamp,
+            int(datetime(2025, 3, 12, 10, 0, tzinfo=timezone.utc).timestamp()),
+        )
 
 
 class DailymotionTests(unittest.TestCase):
@@ -78,6 +86,66 @@ class GenericTests(unittest.TestCase):
         self.assertEqual(info.title, "Example Page")
         self.assertEqual(len(info.formats), 2)
         self.assertIn("other.mp4", info.formats[1].url)
+
+
+class _FailingOnceClient(FakeHttpClient):
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.json_calls = 0
+
+    def get_json(self, url: str, **kwargs: Any) -> Any:
+        self.json_calls += 1
+        if self.json_calls == 1:
+            raise ExtractorError("syndication unavailable")
+        return super().get_json(url, **kwargs)
+
+
+FALLBACK_TWEET = {
+    "tweet_text": "fallback clip",
+    "mediaDetails": [{"url": "https://example.com/clip.mp4"}],
+}
+
+
+class TwitterTests(unittest.TestCase):
+    def test_fallback_is_opt_in(self) -> None:
+        http = _FailingOnceClient(json_data=FALLBACK_TWEET)
+        with self.assertRaisesRegex(ExtractorError, "allow_third_party_fallback"):
+            TwitterIE(http=http).extract("https://x.com/user/status/1234567890")
+        self.assertEqual(http.json_calls, 1)
+
+        http = _FailingOnceClient(json_data=FALLBACK_TWEET)
+        info = TwitterIE(http=http).extract(
+            "https://x.com/user/status/1234567890",
+            allow_third_party_fallback=True,
+        )
+        self.assertEqual(info.title, "fallback clip")
+        self.assertEqual(http.json_calls, 2)
+
+
+class BlueskyTests(unittest.TestCase):
+    def test_timestamp(self) -> None:
+        def handler(url: str) -> Any:
+            if "resolveHandle" in url:
+                return {"did": "did:plc:test"}
+            return {
+                "thread": {
+                    "post": {
+                        "author": {"handle": "alice"},
+                        "record": {
+                            "text": "video post",
+                            "createdAt": "2025-03-12T10:00:00.000Z",
+                            "embed": {"video": {"playlist": "https://cdn.bsky.app/x.m3u8"}},
+                        },
+                    }
+                }
+            }
+
+        http = FakeHttpClient(handler=handler)
+        info = BlueskyIE(http=http).extract("https://bsky.app/profile/alice/post/3labc")
+        self.assertEqual(
+            info.timestamp,
+            int(datetime(2025, 3, 12, 10, 0, tzinfo=timezone.utc).timestamp()),
+        )
 
 
 if __name__ == "__main__":

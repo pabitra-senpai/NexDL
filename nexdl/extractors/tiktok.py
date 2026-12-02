@@ -23,10 +23,9 @@ class TikTokIE(InfoExtractor):
     IE_NAME = "tiktok"
     IE_DESC = "TikTok videos and photo posts"
     _VALID_URL = (
-        r"(?ix)^https?://(?:(?:www|m|vt|vm)\.)?tiktok\.com/"
-        r"(?:@[^/?#]+/(?:video|photo)/(?P<id>\d+)"
-        r"|t/(?P<token>[A-Za-z0-9_-]+)"
-        r"|(?P<short>[A-Za-z0-9_-]{6,})/?(?:[?#].*)?$)"
+        r"(?ix)^https?://(?:(?:www|m)\.)?tiktok\.com/"
+        r"(?:@[^/?#]+/(?:video|photo)/(?P<id>\d+)|t/(?P<token>[A-Za-z0-9_-]+))"
+        r"|^https?://(?:vm|vt)\.tiktok\.com/(?P<short>[A-Za-z0-9_-]{6,})/?(?:[?#].*)?$"
     )
 
     def _extract(self, match: Match[str], url: str, **opts: Any) -> MediaInfo:
@@ -76,10 +75,6 @@ class TikTokIE(InfoExtractor):
         for media_url in play_addr.get("UrlList") or ([play_addr] if isinstance(play_addr, str) else []):
             if isinstance(media_url, str):
                 candidates.append((media_url, "play"))
-        for entry in video.get("bitrateInfo") or []:
-            play = entry.get("PlayAddr") or {}
-            for media_url in play.get("UrlList") or []:
-                candidates.append((media_url, str(entry.get("Bitrate") or "")))
         seen: set[str] = set()
         for media_url, note in candidates:
             if not isinstance(media_url, str) or media_url in seen:

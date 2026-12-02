@@ -7,7 +7,7 @@ from typing import Any, Match
 
 from ..exceptions import ExtractorError
 from ..models import MediaInfo
-from ..utils import int_or_none, str_or_none, url_or_none
+from ..utils import int_or_none, parse_iso_timestamp, str_or_none, url_or_none
 from .common import InfoExtractor
 
 _PDS = "https://public.api.bsky.app/xrpc"
@@ -68,6 +68,6 @@ class BlueskyIE(InfoExtractor):
             formats,
             webpage_url=f"https://bsky.app/profile/{handle}/post/{rkey}",
             uploader=str_or_none(author.get("displayName") or author.get("handle")),
-            timestamp=int_or_none((record.get("createdAt") or "")[:10].replace("-", "")),
+            timestamp=parse_iso_timestamp(record.get("createdAt")),
         )
 

@@ -7,12 +7,11 @@ data (for example from their own WebView) may pass them via ``opts``.
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
 from typing import Any, Match
 
 from ..exceptions import ExtractorError, FormatError
 from ..models import Format, MediaInfo
-from ..utils import codecs_from_mime, int_or_none, str_or_none
+from ..utils import codecs_from_mime, int_or_none, parse_iso_timestamp, str_or_none
 from .common import InfoExtractor
 
 _API = "https://www.youtube.com/youtubei/v1/player"
@@ -54,19 +53,6 @@ _CLIENTS: dict[str, dict[str, Any]] = {
         "header_value": "7",
     },
 }
-
-
-def _iso_timestamp(value: Any) -> int | None:
-    """Parse an ISO-8601 upload date into a Unix timestamp."""
-    if not value:
-        return None
-    try:
-        parsed = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
-        if parsed.tzinfo is None:
-            parsed = parsed.replace(tzinfo=timezone.utc)
-        return int(parsed.timestamp())
-    except (TypeError, ValueError):
-        return None
 
 
 class YouTubeIE(InfoExtractor):
@@ -228,6 +214,6 @@ class YouTubeIE(InfoExtractor):
             description=str_or_none(details.get("shortDescription")),
             duration=int_or_none(details.get("lengthSeconds")),
             uploader=str_or_none(details.get("author")),
-            timestamp=_iso_timestamp(micro.get("uploadDate")),
+            timestamp=parse_iso_timestamp(micro.get("uploadDate")),
             is_live=bool(details.get("isLiveContent")),
         )

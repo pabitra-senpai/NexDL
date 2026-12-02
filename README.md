@@ -87,6 +87,11 @@ raised with a clear message.
 [data/sites.json](data/sites.json) lists the supported host patterns and marks
 which ones are implemented.
 
+Twitter/X uses the public syndication endpoint first. The optional third-party
+fallback (`api.vxtwitter.com`) is **disabled by default**; opt in with
+`extract_info(url, allow_third_party_fallback=True)`. All `timestamp` values are
+Unix seconds, including Instagram and Bluesky.
+
 ## Design
 
 See [ARCHITECTURE.md](ARCHITECTURE.md). Short version:

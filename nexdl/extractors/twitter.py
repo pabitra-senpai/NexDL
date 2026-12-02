@@ -1,4 +1,8 @@
-"""Twitter/X extractor using the public syndication endpoint, with fallback."""
+"""Twitter/X extractor using the public syndication endpoint.
+
+The optional third-party fallback is disabled by default; pass
+``allow_third_party_fallback=True`` to opt in.
+"""
 
 from __future__ import annotations
 
@@ -32,11 +36,19 @@ class TwitterIE(InfoExtractor):
         data: dict[str, Any] = {}
         try:
             data = self._json(endpoint, headers={"Referer": url}) or {}
-        except ExtractorError:
+        except ExtractorError as exc:
+            if not opts.get("allow_third_party_fallback"):
+                raise ExtractorError(
+                    "Could not fetch tweet media from X syndication. Pass "
+                    "allow_third_party_fallback=True to use the optional "
+                    "third-party fallback."
+                ) from exc
             try:
                 data = self._json(_FALLBACK.format(id=tweet_id)) or {}
-            except ExtractorError as exc:
-                raise ExtractorError("Could not fetch tweet media (syndication and fallback both failed)") from exc
+            except ExtractorError as fallback_exc:
+                raise ExtractorError(
+                    "Could not fetch tweet media (syndication and fallback both failed)"
+                ) from fallback_exc
 
         formats = []
         variants = ((data.get("video") or {}).get("variants")) or []
