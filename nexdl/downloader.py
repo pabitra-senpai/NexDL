@@ -49,7 +49,7 @@ def _matches(fmt: Format, expression: str) -> bool:
         match = re.match(r"(acodec|vcodec|ext|protocol|id|format_id)\s*(==|!=|=)\s*([^\s]+)", part)
         if match:
             key, op, value = match.groups()
-            actual = str(getattr(fmt, "id" if key == "id" else key, "") or "")
+            actual = str(getattr(fmt, "format_id" if key in {"id", "format_id"} else key, "") or "")
             if op == "!=" and actual == value:
                 return False
             if op != "!=" and actual != value:
@@ -72,21 +72,30 @@ def select_formats(info: MediaInfo, spec: str = "best") -> list[Format]:
             continue
         prefix, _, bracket = token.partition("[")
         expression = bracket.rstrip("]") if bracket else ""
+        # Bare "id=140" / "format_id=140" is an expression, not a format id.
+        if not bracket and re.match(r"(?:id|format_id)\s*(?:==|=|!=)\s*\S+$", token):
+            prefix, expression = "best", token
         pool = [f for f in info.formats if _matches(f, expression)]
         mode = prefix.strip().lower() or "best"
         if mode in {"audio", "bestaudio"}:
-            pool = [f for f in pool if f.vcodec == "none" or f.is_audio_only]
+            pool = [f for f in pool if f.is_audio_only]
         elif mode in {"video", "bestvideo"}:
-            pool = [f for f in pool if f.acodec == "none" or f.is_video_only]
+            pool = [f for f in pool if f.is_video_only]
         elif mode == "worst":
             pass
-        elif mode not in {"best"}:
+        elif mode != "best":
             by_id = next((f for f in info.formats if f.format_id == prefix.strip()), None)
             if by_id is None:
                 raise DownloadError(f"Unknown format id: {prefix.strip()}")
             pool = [by_id]
         if not pool:
             raise DownloadError(f"No formats match selector: {token}")
+        # "best"/"worst" mean a playable file: prefer muxed formats over
+        # single-stream ones; use bestvideo+bestaudio for explicit merging.
+        if mode in {"best", "worst"}:
+            progressive = [f for f in pool if f.is_progressive]
+            if progressive:
+                pool = progressive
         pool.sort(key=lambda f: f.quality)
         selected.append(pool[0] if mode == "worst" else pool[-1])
 
@@ -209,7 +218,7 @@ class Downloader:
                 os.remove(part)
         headers = dict(fmt.http_headers)
         try:
-            with self.http.open(fmt.url, headers=headers) as response:
+            with self.http.open(fmt.url, headers=headers, start=start) as response:
                 if response.status >= 400:
                     raise DownloadError(f"HTTP {response.status} for {fmt.url}")
                 if start and response.status != 206:
@@ -264,6 +273,20 @@ class Downloader:
             master = self.http.get_text(fmt.url, headers=headers)
         except Exception as exc:
             raise DownloadError(f"Could not fetch HLS playlist: {exc}") from exc
+
+        # A separate audio rendition cannot be concatenated with video segments.
+        # Fail loudly instead of producing a silent file.
+        for line in master.splitlines():
+            if (
+                line.startswith("#EXT-X-MEDIA")
+                and re.search(r"TYPE\s*=\s*AUDIO", line, re.I)
+                and re.search(r"URI\s*=", line, re.I)
+            ):
+                raise DownloadError(
+                    "HLS master playlist has a separate audio rendition; "
+                    "NexDL cannot merge it yet. Select a progressive format or "
+                    "an HLS variant whose audio is in-band."
+                )
 
         variants = parse_m3u8_master(master, fmt.url)
         if variants:

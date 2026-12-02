@@ -86,6 +86,43 @@ class HttpClient:
                 self._ssl_context.check_hostname = False
                 self._ssl_context.verify_mode = ssl.CERT_NONE
 
+    def _retry_delay(self, error: Exception | None, attempt: int) -> float:
+        """Honour Retry-After on 429/5xx, otherwise use a linear backoff."""
+        delay = 0.4 * (attempt + 1)
+        if isinstance(error, urllib.error.HTTPError):
+            value = error.headers.get("Retry-After") if error.headers else None
+            if value:
+                try:
+                    delay = max(0.0, min(float(value), 30.0))
+                except (TypeError, ValueError):
+                    pass
+        return delay
+
+    def _urlopen(
+        self,
+        req: urllib.request.Request,
+        timeout: float | None = None,
+    ) -> Any:
+        """urlopen with the same retry policy for requests and streams."""
+        last_error: Exception | None = None
+        for attempt in range(self.retries + 1):
+            try:
+                return urllib.request.urlopen(
+                    req, timeout=timeout or self.timeout, context=self._ssl_context
+                )
+            except urllib.error.HTTPError as exc:
+                last_error = exc
+                if exc.code < 500 and exc.code != 429:
+                    break
+            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                last_error = exc
+            if attempt < self.retries:
+                time.sleep(self._retry_delay(last_error, attempt))
+        method = req.get_method()
+        raise NetworkError(
+            f"{method} {req.full_url} failed: {last_error}"
+        ) from last_error
+
     def request(
         self,
         url: str,
@@ -103,34 +140,20 @@ class HttpClient:
             body = json.dumps(json_body).encode("utf-8")
             final_headers.setdefault("Content-Type", "application/json")
 
-        last_error: Exception | None = None
-        for attempt in range(self.retries + 1):
-            req = urllib.request.Request(url, data=body, headers=final_headers, method=method.upper())
-            try:
-                with urllib.request.urlopen(req, timeout=timeout or self.timeout, context=self._ssl_context) as res:
-                    raw = res.read()
-                    if res.headers.get("Content-Encoding", "").lower() == "gzip":
-                        try:
-                            raw = gzip.decompress(raw)
-                        except OSError:
-                            pass
-                    return Response(
-                        url=res.geturl(),
-                        status=res.status,
-                        headers={k.lower(): v for k, v in res.headers.items()},
-                        content=raw,
-                    )
-            except urllib.error.HTTPError as exc:
-                last_error = exc
-                if exc.code < 500 and exc.code != 429:
-                    break
-                if attempt < self.retries:
-                    time.sleep(0.4 * (attempt + 1))
-            except (urllib.error.URLError, TimeoutError, OSError) as exc:
-                last_error = exc
-                if attempt < self.retries:
-                    time.sleep(0.4 * (attempt + 1))
-        raise NetworkError(f"{method.upper()} {url} failed: {last_error}") from last_error
+        req = urllib.request.Request(url, data=body, headers=final_headers, method=method.upper())
+        with self._urlopen(req, timeout=timeout) as res:
+            raw = res.read()
+            if res.headers.get("Content-Encoding", "").lower() == "gzip":
+                try:
+                    raw = gzip.decompress(raw)
+                except OSError:
+                    pass
+            return Response(
+                url=res.geturl(),
+                status=res.status,
+                headers={k.lower(): v for k, v in res.headers.items()},
+                content=raw,
+            )
 
     def get(self, url: str, **kwargs: Any) -> Response:
         return self.request(url, "GET", **kwargs)
@@ -155,20 +178,20 @@ class HttpClient:
         url: str,
         headers: dict[str, str] | None = None,
         method: str = "GET",
+        start: int = 0,
     ) -> StreamResponse:
-        """Open a response without reading the body into memory."""
+        """Open a response without reading the body into memory.
+
+        ``start`` > 0 sends a Range header so a download can resume from a
+        ``.part`` file.
+        """
         final_headers = dict(self.headers)
         if headers:
             final_headers.update(headers)
+        if start:
+            final_headers["Range"] = f"bytes={start}-"
         req = urllib.request.Request(url, headers=final_headers, method=method.upper())
-        try:
-            return StreamResponse(
-                urllib.request.urlopen(req, timeout=self.timeout, context=self._ssl_context)
-            )
-        except urllib.error.HTTPError as exc:
-            raise NetworkError(f"{method.upper()} {url} failed with HTTP {exc.code}") from exc
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            raise NetworkError(f"{method.upper()} {url} failed: {exc}") from exc
+        return StreamResponse(self._urlopen(req))
 
     def supports_range(self, url: str, headers: dict[str, str] | None = None) -> bool:
         try:
@@ -191,7 +214,7 @@ class HttpClient:
         if start:
             final_headers["Range"] = f"bytes={start}-"
         req = urllib.request.Request(url, headers=final_headers, method="GET")
-        with urllib.request.urlopen(req, timeout=self.timeout, context=self._ssl_context) as res:
+        with self._urlopen(req) as res:
             while True:
                 chunk = res.read(chunk_size)
                 if not chunk:

@@ -62,8 +62,10 @@ test under `tests/`.
 - **No bundled tokens/keys** — YouTube's API key is read from the watch page at
   runtime, with a widely published fallback key. PoToken/visitor data are
   caller-supplied (`opts["po_token"]`, `opts["visitor_data"]`).
-- **Ciphered YouTube formats are surfaced as an error**, not silently faked.
-  Callers can provide `opts["format_decipher"]` to plug in their own solver.
+- **Ciphered YouTube formats are resolved by a caller-supplied solver**, never
+  silently faked. `opts["format_decipher"]` may be `callback(entry) -> url`
+  (a dict with a `url` key also works); legacy `callback(url, cipher)` callers
+  are supported. Without a working callback, `FormatError` is raised.
 - **Format models are plain dataclasses** — trivially serialisable for a
   platform channel / REST bridge.
 - **Resumable downloads** — `.part` files plus HTTP Range where supported.

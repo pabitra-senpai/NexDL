@@ -1,4 +1,5 @@
 import unittest
+from datetime import datetime, timezone
 
 from nexdl.exceptions import ExtractorError
 from nexdl.extractors import YouTubeIE
@@ -15,7 +16,12 @@ PLAYER_RESPONSE = {
         "shortDescription": "Official video",
         "thumbnail": {"thumbnails": [{"url": "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"}]},
     },
-    "microformat": {"playerMicroformatRenderer": {"title": "Never Gonna Give You Up"}},
+    "microformat": {
+        "playerMicroformatRenderer": {
+            "title": "Never Gonna Give You Up",
+            "uploadDate": "2025-03-12T10:00:00Z",
+        }
+    },
     "streamingData": {
         "formats": [
             {
@@ -52,6 +58,10 @@ class YouTubeTests(unittest.TestCase):
         self.assertEqual(info.id, "dQw4w9WgXcQ")
         self.assertEqual(info.title, "Never Gonna Give You Up")
         self.assertEqual(info.duration, 212)
+        self.assertEqual(
+            info.timestamp,
+            int(datetime(2025, 3, 12, 10, 0, tzinfo=timezone.utc).timestamp()),
+        )
         self.assertEqual(len(info.formats), 2)
         self.assertTrue(info.formats[0].is_video_only is False)
         self.assertTrue(info.formats[1].is_audio_only)
@@ -71,6 +81,53 @@ class YouTubeTests(unittest.TestCase):
         http = FakeHttpClient(post_data=response)
         with self.assertRaises(ExtractorError):
             YouTubeIE(http=http).extract("https://youtu.be/dQw4w9WgXcQ")
+
+    def test_ciphered_formats_with_callback(self) -> None:
+        response = {
+            "playabilityStatus": {"status": "OK"},
+            "videoDetails": {"videoId": "dQw4w9WgXcQ", "title": "t"},
+            "streamingData": {
+                "formats": [
+                    {
+                        "itag": 18,
+                        "signatureCipher": "s=abc&sp=sig&url=https%3A%2F%2Fx%2Fv.mp4",
+                    }
+                ]
+            },
+        }
+        http = FakeHttpClient(post_data=response)
+        seen: list[int] = []
+
+        def decipher(entry: dict) -> str:
+            seen.append(entry["itag"])
+            return "https://x/videoplayback?sig=ok"
+
+        info = YouTubeIE(http=http).extract(
+            "https://youtu.be/dQw4w9WgXcQ", format_decipher=decipher
+        )
+        self.assertEqual(seen, [18])
+        self.assertEqual(info.formats[0].url, "https://x/videoplayback?sig=ok")
+
+    def test_ciphered_formats_with_legacy_callback(self) -> None:
+        response = {
+            "playabilityStatus": {"status": "OK"},
+            "videoDetails": {"videoId": "dQw4w9WgXcQ", "title": "t"},
+            "streamingData": {
+                "formats": [
+                    {"itag": 18, "signatureCipher": "s=abc&sp=sig&url=https://x"}
+                ]
+            },
+        }
+        http = FakeHttpClient(post_data=response)
+
+        def decipher(url: str, cipher: str) -> str:
+            self.assertIn("s=abc", cipher)
+            return "https://x/videoplayback?sig=legacy"
+
+        info = YouTubeIE(http=http).extract(
+            "https://youtu.be/dQw4w9WgXcQ", format_decipher=decipher
+        )
+        self.assertEqual(info.formats[0].url, "https://x/videoplayback?sig=legacy")
 
 
 if __name__ == "__main__":

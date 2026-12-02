@@ -24,12 +24,25 @@ class Format:
     source: str | None = None  # e.g. "youtube:android", "tiktok:api"
 
     @property
+    def has_video(self) -> bool:
+        return self.vcodec not in (None, "", "none")
+
+    @property
+    def has_audio(self) -> bool:
+        return self.acodec not in (None, "", "none")
+
+    @property
     def is_audio_only(self) -> bool:
-        return self.vcodec == "none" and self.acodec != "none"
+        return self.has_audio and not self.has_video
 
     @property
     def is_video_only(self) -> bool:
-        return self.acodec == "none" and self.vcodec != "none"
+        return self.has_video and not self.has_audio
+
+    @property
+    def is_progressive(self) -> bool:
+        """True when a single format carries both audio and video."""
+        return self.has_video and self.has_audio
 
     @property
     def quality(self) -> tuple[int, int, int]:
@@ -80,9 +93,12 @@ class MediaInfo:
             "webpage_url": self.webpage_url,
             "extractor": self.extractor,
             "thumbnail": self.thumbnail,
+            "description": self.description,
             "duration": self.duration,
             "uploader": self.uploader,
+            "timestamp": self.timestamp,
             "is_live": self.is_live,
             "availability": self.availability,
+            "subtitles": self.subtitles,
             "formats": [f.__dict__.copy() for f in self.formats],
         }

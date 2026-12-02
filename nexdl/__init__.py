@@ -1,7 +1,7 @@
 """nexdl — clean-room video metadata extraction and downloading."""
 
 from .downloader import Downloader, select_formats
-from .exceptions import DownloadError, ExtractorError, NetworkError, UnsupportedURL, NexDLError
+from .exceptions import DownloadError, ExtractorError, FormatError, MergeError, NetworkError, UnsupportedURL, NexDLError
 from .extractors import EXTRACTORS, extract_info, get_extractor, list_extractors
 from .models import Format, MediaInfo
 from .networking import HttpClient
@@ -16,6 +16,8 @@ __all__ = [
     "MediaInfo",
     "DownloadError",
     "ExtractorError",
+    "FormatError",
+    "MergeError",
     "NetworkError",
     "UnsupportedURL",
     "NexDLError",

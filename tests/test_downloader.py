@@ -4,6 +4,7 @@ import unittest
 from typing import Any, Iterator
 
 from nexdl.downloader import Downloader, select_formats
+from nexdl.exceptions import DownloadError
 from nexdl.models import Format, MediaInfo
 from nexdl.networking import HttpClient, StreamResponse
 from nexdl.utils import parse_duration, parse_m3u8_master, parse_mpd, sanitize_filename
@@ -29,7 +30,7 @@ class _StreamClient(HttpClient):
         super().__init__()
         self.payload = payload
 
-    def open(self, url: str, headers: dict[str, str] | None = None, method: str = "GET") -> StreamResponse:
+    def open(self, url: str, headers: dict[str, str] | None = None, method: str = "GET", start: int = 0) -> StreamResponse:
         return _FakeStream(self.payload)
 
     def supports_range(self, url: str, headers: dict[str, str] | None = None) -> bool:
@@ -51,13 +52,17 @@ class FormatSelectionTests(unittest.TestCase):
         )
 
     def test_best_and_worst(self) -> None:
-        self.assertEqual(select_formats(self.info, "best")[0].format_id, "137")
-        self.assertEqual(select_formats(self.info, "worst")[0].format_id, "140")
+        # Muxed formats win: a 720p progressive beats a 1080p video-only.
+        self.assertEqual(select_formats(self.info, "best")[0].format_id, "22")
+        self.assertEqual(select_formats(self.info, "worst")[0].format_id, "18")
 
     def test_filter(self) -> None:
         self.assertEqual(select_formats(self.info, "best[height<=720]")[0].format_id, "22")
         self.assertEqual(select_formats(self.info, "audio")[0].format_id, "140")
+        self.assertEqual(select_formats(self.info, "video")[0].format_id, "137")
         self.assertEqual([f.format_id for f in select_formats(self.info, "22+140")], ["22", "140"])
+        self.assertEqual(select_formats(self.info, "id=140")[0].format_id, "140")
+        self.assertEqual(select_formats(self.info, "best[id=140]")[0].format_id, "140")
 
 
 class UtilsTests(unittest.TestCase):
@@ -78,6 +83,20 @@ class UtilsTests(unittest.TestCase):
         self.assertEqual(formats[0]["height"], 1080)
         self.assertEqual(formats[0]["url"], "https://example.com/dash/video.mp4")
 
+    def test_to_dict_metadata(self) -> None:
+        info = MediaInfo(
+            id="x",
+            title="t",
+            webpage_url="https://example.com",
+            description="desc",
+            timestamp=1700000000,
+            subtitles={"en": [{"url": "https://example.com/en.vtt"}]},
+        )
+        data = info.to_dict()
+        self.assertEqual(data["description"], "desc")
+        self.assertEqual(data["timestamp"], 1700000000)
+        self.assertIn("en", data["subtitles"])
+
     def test_m3u8(self) -> None:
         playlist = """#EXTM3U
 #EXT-X-STREAM-INF:BANDWIDTH=1280000,RESOLUTION=1280x720,NAME=720p
@@ -97,8 +116,38 @@ class _HlsClient(HttpClient):
     def get_text(self, url: str, **kwargs: Any) -> str:
         return "#EXTM3U\n#EXTINF:4,\nseg1.ts\n#EXTINF:4,\nseg2.ts\n"
 
-    def open(self, url: str, headers: dict[str, str] | None = None, method: str = "GET") -> StreamResponse:
+    def open(self, url: str, headers: dict[str, str] | None = None, method: str = "GET", start: int = 0) -> StreamResponse:
         return _FakeStream(b"DATA")
+
+
+class _RangeStream(_FakeStream):
+    def __init__(self, payload: bytes, status: int) -> None:
+        super().__init__(payload)
+        self.status = status
+        self.headers = {"content-length": str(len(payload))}
+
+
+class _RangeClient(_StreamClient):
+    def __init__(self, payload: bytes) -> None:
+        super().__init__(payload)
+        self.starts: list[int] = []
+
+    def open(self, url: str, headers: dict[str, str] | None = None, method: str = "GET", start: int = 0) -> StreamResponse:
+        self.starts.append(start)
+        return _RangeStream(self.payload[start:], 206 if start else 200)
+
+    def supports_range(self, url: str, headers: dict[str, str] | None = None) -> bool:
+        return True
+
+
+class _HlsAudioClient(HttpClient):
+    def get_text(self, url: str, **kwargs: Any) -> str:
+        return (
+            "#EXTM3U\n"
+            '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="en",URI="audio.m3u8"\n'
+            '#EXT-X-STREAM-INF:BANDWIDTH=1280000,RESOLUTION=1280x720,AUDIO="aud"\n'
+            "720.m3u8\n"
+        )
 
 
 class DownloadTests(unittest.TestCase):
@@ -134,6 +183,60 @@ class DownloadTests(unittest.TestCase):
             with open(path, "rb") as handle:
                 self.assertEqual(handle.read(), payload)
             self.assertTrue(downloaded)
+
+    def test_resume_sends_range(self) -> None:
+        payload = b"0123456789" * 10
+        info = MediaInfo(
+            id="id2",
+            title="Resume",
+            webpage_url="https://example.com",
+            formats=[Format("https://example.com/v.mp4", "0", ext="mp4")],
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "resume.mp4")
+            with open(path + ".part", "wb") as handle:
+                handle.write(payload[:7])
+            client = _RangeClient(payload)
+            result = Downloader(http=client, ffmpeg=None).download(info, path)
+            with open(result, "rb") as handle:
+                self.assertEqual(handle.read(), payload)
+            self.assertEqual(client.starts[-1], 7)
+
+    def test_http_client_open_sends_range(self) -> None:
+        from unittest.mock import patch
+
+        captured: dict[str, str] = {}
+
+        class _Resp:
+            status = 206
+            headers: dict[str, str] = {}
+
+            def geturl(self) -> str:
+                return "https://example.com/v.mp4"
+
+            def close(self) -> None:
+                pass
+
+        def fake_urlopen(req: Any, **kwargs: Any) -> _Resp:
+            captured.update({key.lower(): value for key, value in req.header_items()})
+            return _Resp()
+
+        with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+            HttpClient().open("https://example.com/v.mp4", start=7)
+        self.assertEqual(captured.get("range"), "bytes=7-")
+
+    def test_hls_separate_audio_rejected(self) -> None:
+        info = MediaInfo(
+            id="hls2",
+            title="HLS audio",
+            webpage_url="https://example.com",
+            formats=[Format("https://example.com/master.m3u8", "0", ext="m3u8", protocol="hls")],
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaisesRegex(DownloadError, "separate audio rendition"):
+                Downloader(http=_HlsAudioClient(), ffmpeg=None).download(
+                    info, os.path.join(tmp, "x.mp4")
+                )
 
 
 if __name__ == "__main__":

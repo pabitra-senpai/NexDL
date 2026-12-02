@@ -7,11 +7,12 @@ data (for example from their own WebView) may pass them via ``opts``.
 from __future__ import annotations
 
 import re
+from datetime import datetime, timezone
 from typing import Any, Match
 
 from ..exceptions import ExtractorError, FormatError
 from ..models import Format, MediaInfo
-from ..utils import codecs_from_mime, int_or_none, parse_duration, str_or_none
+from ..utils import codecs_from_mime, int_or_none, str_or_none
 from .common import InfoExtractor
 
 _API = "https://www.youtube.com/youtubei/v1/player"
@@ -55,6 +56,19 @@ _CLIENTS: dict[str, dict[str, Any]] = {
 }
 
 
+def _iso_timestamp(value: Any) -> int | None:
+    """Parse an ISO-8601 upload date into a Unix timestamp."""
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return int(parsed.timestamp())
+    except (TypeError, ValueError):
+        return None
+
+
 class YouTubeIE(InfoExtractor):
     IE_NAME = "youtube"
     IE_DESC = "YouTube videos, shorts and live streams"
@@ -63,6 +77,22 @@ class YouTubeIE(InfoExtractor):
         r"(?:(?:watch|embed|shorts|live|v)/(?:[^\?&]*?)(?:v=|/)?(?P<id>[\w-]{11})"
         r"|watch\?(?:[^#]*&)?v=(?P<vid>[\w-]{11}))|youtu\.be/(?P<short>[\w-]{11}))"
     )
+
+    @staticmethod
+    def _decipher(decipher: Any, entry: dict[str, Any]) -> str | None:
+        """Resolve a ciphered entry with a caller-supplied callback.
+
+        Supported signatures: ``callback(entry) -> url`` (or a dict with a
+        ``url`` key) and the legacy ``callback(url, cipher) -> url``.
+        """
+        cipher = str_or_none(entry.get("signatureCipher")) or ""
+        try:
+            resolved = decipher(entry)
+        except TypeError:
+            resolved = decipher(str_or_none(entry.get("url")) or "", cipher)
+        if isinstance(resolved, dict):
+            return str_or_none(resolved.get("url"))
+        return str_or_none(resolved)
 
     def _extract(self, match: Match[str], url: str, **opts: Any) -> MediaInfo:
         video_id = next((g for g in match.groups() if g), None)
@@ -129,18 +159,25 @@ class YouTubeIE(InfoExtractor):
 
         formats: list[Format] = []
         ciphered = 0
+        decipher = opts.get("format_decipher")
         for entry in list(streaming.get("formats") or []) + list(streaming.get("adaptiveFormats") or []):
             media_url = str_or_none(entry.get("url"))
+            if not media_url and callable(decipher):
+                media_url = self._decipher(decipher, entry)
             if not media_url:
                 ciphered += 1
                 continue
             mime = str_or_none(entry.get("mimeType")) or ""
             ext, codecs = codecs_from_mime(mime)
-            parts = codecs.split(",", 1)
-            vcodec = parts[0].strip() if parts else None
-            acodec = parts[1].strip() if len(parts) > 1 else ("none" if mime.startswith("video/") else None)
+            parts = [part.strip() for part in codecs.split(",") if part.strip()]
             if mime.startswith("audio/"):
-                vcodec = "none"
+                vcodec, acodec = "none", (parts[0] if parts else None)
+            elif mime.startswith("video/"):
+                vcodec = parts[0] if parts else None
+                acodec = parts[1] if len(parts) > 1 else "none"
+            else:
+                vcodec = parts[0] if parts else None
+                acodec = parts[1] if len(parts) > 1 else None
             fmt = self._format(
                 media_url,
                 format_id=str(entry.get("itag") or len(formats)),
@@ -174,19 +211,10 @@ class YouTubeIE(InfoExtractor):
             if ciphered:
                 raise FormatError(
                     f"{ciphered} YouTube formats are signature-ciphered. "
-                    "Provide a decipher callback via opts['format_decipher'] or choose another client."
+                    "Pass opts['format_decipher'] (callback(entry) -> URL) "
+                    "or choose another client."
                 )
             raise ExtractorError("YouTube returned no streaming formats")
-
-        decipher = opts.get("format_decipher")
-        if callable(decipher):
-            for fmt in formats:
-                try:
-                    resolved = decipher(fmt.url)
-                    if resolved:
-                        fmt.url = resolved
-                except Exception:
-                    pass
 
         thumbnails = (((details.get("thumbnail") or {}).get("thumbnails")) or [])
         thumb = thumbnails[-1].get("url") if thumbnails else None
@@ -200,5 +228,6 @@ class YouTubeIE(InfoExtractor):
             description=str_or_none(details.get("shortDescription")),
             duration=int_or_none(details.get("lengthSeconds")),
             uploader=str_or_none(details.get("author")),
-            timestamp=int_or_none(micro.get("uploadDate") and parse_duration(micro.get("uploadDate"))), is_live=bool(details.get("isLiveContent")),
+            timestamp=_iso_timestamp(micro.get("uploadDate")),
+            is_live=bool(details.get("isLiveContent")),
         )
