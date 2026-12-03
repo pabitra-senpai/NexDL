@@ -80,13 +80,17 @@ class HttpClient:
     retries: int = 2
     verify: bool = True
     logger: Callable[[str], None] | None = None
+    diagnostics: list[str] | None = None
     sleep_requests: float = 0.0
     cookiejar: http.cookiejar.CookieJar | None = None
     proxies: dict[str, str] | None = None
+    allowed_hosts: list[str] | None = None
     _ssl_context: Any = field(default=None, repr=False, compare=False)
     _opener: Any = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
+        if self.diagnostics is None:
+            self.diagnostics = []
         if self._ssl_context is None:
             self._ssl_context = ssl.create_default_context()
             if not self.verify:
@@ -121,7 +125,18 @@ class HttpClient:
             return raw
         return raw
 
+    def _check_allowed(self, url: str) -> None:
+        """Re-check the host after redirects (SSRF guard for host apps)."""
+        if not self.allowed_hosts:
+            return
+        hostname = (urllib.parse.urlsplit(url).hostname or "").lower()
+        allowed = [str(host).strip().lower().lstrip(".") for host in self.allowed_hosts]
+        if not any(hostname == host or hostname.endswith("." + host) for host in allowed):
+            raise NetworkError(f"Host not allowed after redirect: {hostname or url}")
+
     def _log(self, message: str) -> None:
+        if self.diagnostics is not None and len(self.diagnostics) < 200:
+            self.diagnostics.append(message)
         if self.logger is not None:
             try:
                 self.logger(message)
@@ -191,6 +206,7 @@ class HttpClient:
 
         req = urllib.request.Request(url, data=body, headers=final_headers, method=method.upper())
         with self._urlopen(req, timeout=timeout) as res:
+            self._check_allowed(res.geturl())
             raw = res.read()
             raw = self._decode_body(raw, res.headers.get("Content-Encoding", ""))
             return Response(
@@ -237,7 +253,9 @@ class HttpClient:
         if start:
             final_headers["Range"] = f"bytes={start}-"
         req = urllib.request.Request(url, headers=final_headers, method=method.upper())
-        return StreamResponse(self._urlopen(req, timeout))
+        result = StreamResponse(self._urlopen(req, timeout))
+        self._check_allowed(result.url)
+        return result
 
     def supports_range(self, url: str, headers: dict[str, str] | None = None) -> bool:
         try:
@@ -262,6 +280,7 @@ class HttpClient:
             final_headers["Range"] = f"bytes={start}-"
         req = urllib.request.Request(url, headers=final_headers, method="GET")
         with self._urlopen(req, timeout) as res:
+            self._check_allowed(res.geturl())
             while True:
                 chunk = res.read(chunk_size)
                 if not chunk:

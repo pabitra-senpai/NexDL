@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import html
 import re
+import time
 from abc import ABC, abstractmethod
 from typing import Any, Match
 
-from ..exceptions import ExtractorError, UnsupportedURL
+from ..exceptions import ExtractorError, NexDLError, UnsupportedURL
 from ..models import Format, MediaInfo
 from ..networking import HttpClient
 from ..utils import determine_ext, int_or_none, parse_json_ld, search_regex, str_or_none, url_or_none
@@ -29,7 +30,22 @@ class InfoExtractor(ABC):
         match = re.search(self._VALID_URL or "", url, re.I)
         if not match:
             raise UnsupportedURL(f"{self.IE_NAME} cannot handle: {url}")
-        info = self._extract(match, url, **opts)
+        retries = max(0, int(opts.get("extractor_retries") or 0))
+        info: Any = None
+        last: Exception | None = None
+        for attempt in range(retries + 1):
+            try:
+                info = self._extract(match, url, **opts)
+                break
+            except NexDLError:
+                raise
+            except Exception as exc:
+                last = exc
+                if attempt < retries:
+                    time.sleep(0.3 * (attempt + 1))
+        else:
+            assert last is not None
+            raise ExtractorError(f"{self.IE_NAME} failed for {url}: {last}") from last
         if not isinstance(info, MediaInfo):
             raise ExtractorError(f"{self.IE_NAME} returned an invalid result")
         info.extractor = info.extractor or self.IE_NAME

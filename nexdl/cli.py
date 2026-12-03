@@ -8,12 +8,19 @@ import os
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from http import cookiejar as _cookiejar
+from typing import Iterator
+
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None
 from typing import Any
 
 from .downloader import Downloader, select_formats
 from .exceptions import NexDLError
-from .extractors import extract_info, list_extractors
+from .extractors import EXTRACTOR_LOAD_ERRORS, extract_info, list_extractors
 from .models import MediaInfo
 from .networking import HttpClient
 from .playlist import extract_playlist, is_playlist_url
@@ -139,6 +146,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "-q", "--quiet", action="store_true", help="suppress progress output"
     )
+    parser.add_argument(
+        "--diagnostics", action="store_true",
+        help="print retry/plugin diagnostics to stderr at the end",
+    )
     parser.add_argument("--version", action="version", version=f"nexdl {__version__}")
     return parser
 
@@ -159,16 +170,31 @@ class _Archive:
         self.ids: set[str] = set()
         self.lock = threading.Lock()
 
+    @contextmanager
+    def _locked(self) -> Iterator[None]:
+        """Thread lock plus a cross-process file lock where available."""
+        with self.lock:
+            if fcntl is None:
+                yield
+                return
+            with open(self.path + ".lock", "a+") as handle:
+                fcntl.flock(handle, fcntl.LOCK_EX)
+                try:
+                    yield
+                finally:
+                    fcntl.flock(handle, fcntl.LOCK_UN)
+
     def load(self) -> None:
-        if os.path.exists(self.path):
-            with open(self.path, encoding="utf-8") as handle:
-                self.ids = {line.strip() for line in handle if line.strip()}
+        with self._locked():
+            if os.path.exists(self.path):
+                with open(self.path, encoding="utf-8") as handle:
+                    self.ids = {line.strip() for line in handle if line.strip()}
 
     def has(self, video_id: str) -> bool:
         return video_id in self.ids
 
     def add(self, video_id: str) -> None:
-        with self.lock:
+        with self._locked():
             if video_id in self.ids:
                 return
             self.ids.add(video_id)
@@ -325,6 +351,7 @@ def main(argv: list[str] | None = None) -> int:
                 sleep_requests=args.sleep_requests,
                 cookiejar=jar,
                 proxies=proxies,
+                allowed_hosts=args.allow_hosts.split(",") if args.allow_hosts else None,
             )
             if args.user_agent:
                 client.headers["User-Agent"] = args.user_agent
@@ -338,6 +365,14 @@ def main(argv: list[str] | None = None) -> int:
             return client
 
         http = build_http()
+
+        def finish(status: int) -> int:
+            if args.diagnostics:
+                lines = list(EXTRACTOR_LOAD_ERRORS) + list(http.diagnostics or [])
+                for line in lines:
+                    print(f"nexdl-diagnostics: {line}", file=sys.stderr)
+            return status
+
         opts: dict[str, Any] = {"client": args.client}
         if args.po_token:
             opts["po_token"] = args.po_token
@@ -372,14 +407,14 @@ def main(argv: list[str] | None = None) -> int:
                         urls,
                     )
                 )
-            return next((result for result in results if result), 0)
+            return finish(next((result for result in results if result), 0))
 
         status = 0
         for item in urls:
             result = _run_url(item, args, http, opts, archive, label=bool(args.batch_file))
             if result and not status:
                 status = result
-        return status
+        return finish(status)
     except NexDLError as exc:
         print(f"nexdl: error: {exc}", file=sys.stderr)
         return 1

@@ -39,6 +39,9 @@ _BUILTIN_EXTRACTORS: list[type[InfoExtractor]] = [
 ]
 
 
+EXTRACTOR_LOAD_ERRORS: list[str] = []
+
+
 def _load_external_extractors(
     eps: Iterable[Any] | None = None,
 ) -> list[type[InfoExtractor]]:
@@ -57,7 +60,8 @@ def _load_external_extractors(
     for ep in eps:
         try:
             loaded = ep.load()
-        except Exception:
+        except Exception as exc:
+            EXTRACTOR_LOAD_ERRORS.append(f"{getattr(ep, 'name', ep)}: {exc}")
             continue
         candidates = loaded if isinstance(loaded, (list, tuple)) else [loaded]
         for cls in candidates:
@@ -78,6 +82,7 @@ EXTRACTORS: list[type[InfoExtractor]] = (
 
 __all__ = [
     "EXTRACTORS",
+    "EXTRACTOR_LOAD_ERRORS",
     "InfoExtractor",
     "GenericIE",
     "YouTubeIE",
@@ -114,6 +119,7 @@ def extract_info(url: str, http: HttpClient | None = None, **opts: Any) -> Media
     """
     timeout = opts.pop("timeout", None)
     allowed = opts.get("allowed_hosts")
+    hosts: list[str] | None = None
     if allowed:
         if isinstance(allowed, str):
             allowed = allowed.split(",")
@@ -121,7 +127,12 @@ def extract_info(url: str, http: HttpClient | None = None, **opts: Any) -> Media
         hostname = (urllib.parse.urlsplit(url).hostname or "").lower()
         if not any(hostname == host or hostname.endswith("." + host) for host in hosts):
             raise UnsupportedURL(f"Host not allowed: {hostname or url}")
-    if http is None and timeout is not None:
-        http = HttpClient(timeout=float(timeout))
+    if http is None and (timeout is not None or hosts):
+        http = HttpClient(
+            timeout=float(timeout) if timeout is not None else 20.0,
+            allowed_hosts=hosts,
+        )
+    elif http is not None and hosts:
+        http.allowed_hosts = hosts
     extractor = get_extractor(url, http=http)
     return extractor.extract(url, **opts)

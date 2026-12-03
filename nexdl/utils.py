@@ -261,7 +261,13 @@ def _mpd_segments(
             count = max(1, math.ceil(total_ticks / seg_duration))
             for index in range(count):
                 number = start_number + index
-                urls.append(resolve(_mpd_substitute(media, rep_id, bandwidth, number, 0)))
+                urls.append(
+                    resolve(
+                        _mpd_substitute(
+                            media, rep_id, bandwidth, number, index * seg_duration
+                        )
+                    )
+                )
         return urls, init_url
 
     segment_list = _mpd_inherited(elem, parents, "SegmentList")

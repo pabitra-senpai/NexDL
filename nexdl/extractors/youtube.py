@@ -141,7 +141,8 @@ class YouTubeIE(InfoExtractor):
             "Origin": "https://www.youtube.com",
             "Referer": f"https://www.youtube.com/watch?v={video_id}",
         }
-        return self._post_json(f"{_API}?key={api_key}", payload, headers=headers)
+        result = self._post_json(f"{_API}?key={api_key}", payload, headers=headers)
+        return result if isinstance(result, dict) else {}
 
     def _extract(self, match: Match[str], url: str, **opts: Any) -> MediaInfo:
         video_id = next((g for g in match.groups() if g), None)

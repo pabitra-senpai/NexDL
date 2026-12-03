@@ -25,6 +25,7 @@ class Format:
     source: str | None = None  # e.g. "youtube:android", "tiktok:api"
     segment_urls: list[str] = field(default_factory=list)  # DASH/HLS segment URLs
     init_url: str | None = None  # initialization segment (fMP4)
+    sha256: str | None = None  # optional integrity check for progressive downloads
 
     @property
     def has_video(self) -> bool:
@@ -83,6 +84,8 @@ class MediaInfo:
     is_live: bool = False
     availability: str = "public"
     subtitles: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    playlist_id: str | None = None
+    autonumber: int | None = None
 
     def get_format(self, format_id: str) -> Format | None:
         return next((f for f in self.formats if f.format_id == format_id), None)
@@ -109,6 +112,8 @@ class MediaInfo:
             "is_live": self.is_live,
             "availability": self.availability,
             "subtitles": deepcopy(self.subtitles),
+            "playlist_id": self.playlist_id,
+            "autonumber": self.autonumber,
             "formats": [asdict(f) for f in self.formats],
         }
 

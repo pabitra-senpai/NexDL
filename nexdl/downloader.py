@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import shutil
@@ -175,6 +176,18 @@ class Downloader:
         return self._with_retry(
             lambda: self.http.open(url, headers=headers), f"Segment {index}"
         )
+
+    @staticmethod
+    def _verify_checksum(path: str, expected: str | None) -> None:
+        if not expected:
+            return
+        digest = hashlib.sha256()
+        with open(path, "rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+        actual = digest.hexdigest()
+        if actual != expected.strip().lower():
+            raise DownloadError(f"Checksum mismatch for {path}: {actual} != {expected}")
 
     @staticmethod
     def _parse_key_attrs(line: str) -> dict[str, str]:
@@ -405,6 +418,7 @@ class Downloader:
                             progress(downloaded, total, (downloaded - start) / elapsed)
             if os.path.getsize(part) == 0:
                 raise DownloadError(f"Downloaded file is empty: {fmt.url}")
+            self._verify_checksum(part, fmt.sha256)
             os.replace(part, path)
             return path
         except Exception:
@@ -735,7 +749,8 @@ class Downloader:
             video: dict[str, Any] | None = dict(fmt.__dict__)
             audio: dict[str, Any] | None = None
         else:
-            best = lambda items: max(items, key=lambda item: item.get("tbr") or 0) if items else None
+            def best(items: list[dict[str, Any]]) -> dict[str, Any] | None:
+                return max(items, key=lambda item: item.get("tbr") or 0) if items else None
             videos = [item for item in entries if item.get("vcodec") not in (None, "", "none")]
             audios = [
                 item for item in entries

@@ -19,6 +19,8 @@ See `examples/plugin.py` for a minimal external extractor.
 ```bash
 python3 -m unittest discover -s tests -v
 python3 -m pip wheel . --no-deps
+# optional, requires network:
+NEXDL_LIVE_TESTS=1 python3 -m unittest tests.test_live_smoke -v
 ```
 
 CI runs the offline suite on Python 3.10–3.14. Ruff is configured for real bug

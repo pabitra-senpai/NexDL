@@ -170,6 +170,7 @@ bridge. All `timestamp` values are Unix seconds.
 | `--cookies` | — | Netscape-format cookie file |
 | `--add-headers` | — | Extra `KEY:VALUE` header (repeatable) |
 | `--sleep-requests` | `0.0` | Seconds to wait before each HTTP request |
+| `--diagnostics` | off | Print retry/plugin diagnostics to stderr |
 | `--timeout` | `20.0` | Network timeout in seconds |
 | `--no-verify` | off | Disable TLS verification |
 | `-q`, `--quiet` | off | Suppress progress output |
@@ -192,10 +193,12 @@ Pass these as keyword arguments to `extract_info(url, **opts)`,
 | `timeout` | all | Per-call network timeout when no custom `http` client is passed |
 | `subtitles`, `sub_langs`, `sub_format` | Downloader | Write available subtitle tracks (default off, all languages, `vtt`) |
 | `decrypt_segment` | Downloader | `callback(data, key_attrs) -> bytes` for AES-128 HLS; no keys are bundled |
-| `cookiejar`, `proxies`, `sleep_requests` | HttpClient | Stdlib cookie jar, proxy map and per-request delay for host apps |
+| `cookiejar`, `proxies`, `sleep_requests`, `diagnostics` | HttpClient | Stdlib cookie jar, proxy map, request delay and a bounded diagnostics list for host apps |
+| `extractor_retries` | all | Retry transient metadata failures with a small backoff (default 0) |
+| `sha256` | Format | Optional integrity check for progressive downloads |
 | `twitter_bearer` | Twitter/X | Caller-supplied bearer token used to activate a guest token |
 | `api_key` | YouTube | Override the public InnerTube key when page scraping fails |
-| `allowed_hosts` | `extract_info` | Restrict routing to these hosts (subdomains included) |
+| `allowed_hosts` | `extract_info`, HttpClient | Restrict routing to these hosts, re-checked after redirects |
 | `autonumber` | Downloader | Value for `%(autonumber)s` in the output template |
 | `playlist_end` | `extract_playlist` | Limit the number of returned playlist entries |
 

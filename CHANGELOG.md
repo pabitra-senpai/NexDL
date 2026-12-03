@@ -3,11 +3,20 @@
 ## Unreleased
 
 ### Fixed
+- Unexpected extractor exceptions are wrapped in `ExtractorError` with context.
+- Host allowlist is re-checked after HTTP redirects.
+- DASH `$Time$` templates now use real segment times instead of `0`.
+- Archive files are locked across processes where `fcntl` is available.
 - Separate video/audio merges now apply the AAC bitstream filter, matching the
   HLS/DASH remux path.
 - `--sub-langs en` also matches `en-US`/`en-GB` tracks.
 
 ### Added
+- Optional `Format.sha256` verification for progressive downloads.
+- `EXTRACTOR_LOAD_ERRORS` diagnostics for broken plugins.
+- Opt-in `extractor_retries` with backoff for transient metadata failures.
+- `HttpClient.diagnostics`, `--diagnostics` CLI flag and opt-in live smoke tests.
+- CI builds/installs the wheel as a smoke step.
 - More output-template fields: `%(duration)s`, `%(timestamp)s`,
   `%(upload_date)s`, `%(channel)s`, `%(playlist_id)s`, `%(autonumber)s`.
 - YouTube `api_key` override (`--api-key` / `opts["api_key"]`).

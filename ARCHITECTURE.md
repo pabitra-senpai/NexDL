@@ -101,3 +101,8 @@ by advertising their class under the `nexdl.extractors` entry-point group;
   `extract_info()` so the generic fallback cannot open arbitrary hosts.
 - **Parallel isolation** — each batch worker builds its own `HttpClient` and
   cookie jar; progress output is suppressed to avoid interleaved lines.
+- **Failure containment** — unexpected extractor exceptions become
+  `ExtractorError`; broken plugins are recorded in `EXTRACTOR_LOAD_ERRORS`;
+  redirects are re-checked against `allowed_hosts`.
+- **Integrity** — optional `Format.sha256` is verified before a `.part` file is
+  promoted; archive files use a cross-process lock where available.

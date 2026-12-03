@@ -2,7 +2,13 @@
 
 from .downloader import Downloader, select_formats
 from .exceptions import DownloadError, ExtractorError, FormatError, MergeError, NetworkError, UnsupportedURL, NexDLError
-from .extractors import EXTRACTORS, extract_info, get_extractor, list_extractors
+from .extractors import (
+    EXTRACTORS,
+    EXTRACTOR_LOAD_ERRORS,
+    extract_info,
+    get_extractor,
+    list_extractors,
+)
 from .models import Format, MediaInfo
 from .networking import HttpClient
 from .playlist import PlaylistInfo, extract_playlist, is_playlist_url
@@ -12,6 +18,7 @@ __all__ = [
     "__version__",
     "Downloader",
     "EXTRACTORS",
+    "EXTRACTOR_LOAD_ERRORS",
     "Format",
     "HttpClient",
     "MediaInfo",
