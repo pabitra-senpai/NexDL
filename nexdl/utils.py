@@ -426,14 +426,31 @@ def format_bytes(num: int | None) -> str:
     return f"{value:.1f} PiB"
 
 
-def format_template(template: str, info: Any, ext: str) -> str:
+def format_template(
+    template: str, info: Any, ext: str, autonumber: int | None = None
+) -> str:
     """Expand the small subset of yt-dlp-style output template fields."""
+    timestamp = getattr(info, "timestamp", None)
+    try:
+        upload_date = (
+            datetime.fromtimestamp(int(timestamp), timezone.utc).strftime("%Y%m%d")
+            if timestamp
+            else "unknown"
+        )
+    except (TypeError, ValueError, OSError, OverflowError):
+        upload_date = "unknown"
     values = {
         "id": getattr(info, "id", "unknown"),
         "title": sanitize_filename(getattr(info, "title", "video") or "video"),
         "uploader": sanitize_filename(getattr(info, "uploader", "") or "unknown"),
+        "channel": sanitize_filename(getattr(info, "uploader", "") or "unknown"),
         "ext": ext,
         "extractor": getattr(info, "extractor", "") or "generic",
+        "duration": int(getattr(info, "duration", None) or 0),
+        "timestamp": int(timestamp or 0),
+        "upload_date": upload_date,
+        "playlist_id": getattr(info, "playlist_id", "") or "",
+        "autonumber": int(autonumber or getattr(info, "autonumber", 0) or 0),
     }
     result = template
     for key, value in values.items():

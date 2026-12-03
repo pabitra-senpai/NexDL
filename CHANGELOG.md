@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Separate video/audio merges now apply the AAC bitstream filter, matching the
+  HLS/DASH remux path.
+- `--sub-langs en` also matches `en-US`/`en-GB` tracks.
+
+### Added
+- More output-template fields: `%(duration)s`, `%(timestamp)s`,
+  `%(upload_date)s`, `%(channel)s`, `%(playlist_id)s`, `%(autonumber)s`.
+- YouTube `api_key` override (`--api-key` / `opts["api_key"]`).
+- Subtitle tracks from Vimeo `textTracks` and generic `<track>` elements.
+- CLI flags `--user-agent`, `--referer`, `--allow-hosts`, `--playlist-start`,
+  `--playlist-reverse`; `--dump-json --flat-playlist` returns playlist JSON.
+- Per-worker HTTP clients (and cookie jars) for parallel batches; progress
+  output is suppressed when batches run in parallel.
+- Python 3.14 in the CI matrix, targeted strict MyPy step, four new examples
+  and `CONTRIBUTING.md`.
+
 ## 0.2.0 — 2026-12-02
 
 ### Fixed

@@ -140,7 +140,7 @@ bridge. All `timestamp` values are Unix seconds.
 |---|---|---|
 | `url` | — | Page or video URL (positional) |
 | `-f`, `-F`, `--format` | `best` | Format selector |
-| `-o`, `--output` | `%(title)s-%(id)s.%(ext)s` | Output template; supports `%(id)s`, `%(title)s`, `%(uploader)s`, `%(ext)s`, `%(extractor)s` |
+| `-o`, `--output` | `%(title)s-%(id)s.%(ext)s` | Output template: `%(id)s`, `%(title)s`, `%(uploader)s`/`%(channel)s`, `%(ext)s`, `%(extractor)s`, `%(duration)s`, `%(timestamp)s`, `%(upload_date)s`, `%(playlist_id)s`, `%(autonumber)s` |
 | `--list-formats` | off | Print formats and exit |
 | `--dump-json` | off | Print `to_dict()` as JSON and exit |
 | `--info` | off | Print a short summary and exit |
@@ -158,8 +158,14 @@ bridge. All `timestamp` values are Unix seconds.
 | `--list-extractors` | off | Print registered extractors and exit |
 | `--flat-playlist` | off | List playlist entries instead of downloading |
 | `--playlist-end` | — | Download at most N playlist entries |
+| `--playlist-start` | `1` | First playlist entry to process |
+| `--playlist-reverse` | off | Reverse playlist order |
 | `--download-archive` | — | Skip ids already listed in this file |
 | `--no-playlist` | off | Ignore a playlist id in a watch URL |
+| `--api-key` | — | Override the YouTube InnerTube API key |
+| `--user-agent` | — | Override the HTTP User-Agent |
+| `--referer` | — | Override the HTTP Referer |
+| `--allow-hosts` | — | Comma-separated host allowlist (subdomains included) |
 | `--proxy` | — | Proxy URL used for HTTP and HTTPS |
 | `--cookies` | — | Netscape-format cookie file |
 | `--add-headers` | — | Extra `KEY:VALUE` header (repeatable) |
@@ -188,6 +194,9 @@ Pass these as keyword arguments to `extract_info(url, **opts)`,
 | `decrypt_segment` | Downloader | `callback(data, key_attrs) -> bytes` for AES-128 HLS; no keys are bundled |
 | `cookiejar`, `proxies`, `sleep_requests` | HttpClient | Stdlib cookie jar, proxy map and per-request delay for host apps |
 | `twitter_bearer` | Twitter/X | Caller-supplied bearer token used to activate a guest token |
+| `api_key` | YouTube | Override the public InnerTube key when page scraping fails |
+| `allowed_hosts` | `extract_info` | Restrict routing to these hosts (subdomains included) |
+| `autonumber` | Downloader | Value for `%(autonumber)s` in the output template |
 | `playlist_end` | `extract_playlist` | Limit the number of returned playlist entries |
 
 YouTube formats whose URLs are signature-ciphered are resolved by your own
@@ -350,12 +359,14 @@ for entry in playlist.entries[:2]:
 - Encrypted HLS requires a caller-supplied `decrypt_segment` callback; NexDL
   bundles no keys and no crypto dependency.
 - Playlist/channel discovery is currently YouTube-only.
-- Subtitles are saved as raw VTT; embedding/transcoding is left to the host app.
+- Subtitles are saved as raw VTT (YouTube, Vimeo and pages with `<track>`);
+  embedding/transcoding is left to the host app.
 - No DRM, subscription or paywall bypass is attempted.
 - The advisory lint/type-check CI job is non-blocking until verified on a
   desktop Python (ruff/mypy wheels are unavailable on Android/Termux).
 
 Changes between releases are tracked in [`CHANGELOG.md`](CHANGELOG.md).
+Contribution rules are in [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ## Tests
 

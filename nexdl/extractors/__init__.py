@@ -6,6 +6,7 @@ the ``nexdl.extractors`` entry-point group are inserted before ``GenericIE``.
 
 from __future__ import annotations
 
+import urllib.parse
 from importlib.metadata import entry_points
 from typing import Any, Iterable
 
@@ -112,6 +113,14 @@ def extract_info(url: str, http: HttpClient | None = None, **opts: Any) -> Media
     timeout when no custom ``http`` client is supplied.
     """
     timeout = opts.pop("timeout", None)
+    allowed = opts.get("allowed_hosts")
+    if allowed:
+        if isinstance(allowed, str):
+            allowed = allowed.split(",")
+        hosts = [str(host).strip().lower().lstrip(".") for host in allowed]
+        hostname = (urllib.parse.urlsplit(url).hostname or "").lower()
+        if not any(hostname == host or hostname.endswith("." + host) for host in hosts):
+            raise UnsupportedURL(f"Host not allowed: {hostname or url}")
     if http is None and timeout is not None:
         http = HttpClient(timeout=float(timeout))
     extractor = get_extractor(url, http=http)

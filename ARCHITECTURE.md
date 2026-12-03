@@ -22,7 +22,7 @@ nexdl/
     bluesky.py     AT Protocol XRPC
     generic.py     JSON-LD / meta / HTML media / regex fallback
   playlist.py      YouTube playlist/channel discovery (flat entries)
-  downloader.py    format selector, resumable HTTP, bounded-parallel HLS/DASH segments, decrypt callback, ffmpeg merge, subtitles
+  downloader.py    format selector, resumable HTTP, bounded-parallel HLS/DASH segments, decrypt callback, ffmpeg merge, subtitles, extended output templates
   cli.py           command line front end
 ```
 
@@ -97,3 +97,7 @@ by advertising their class under the `nexdl.extractors` entry-point group;
   still extracted by the normal single-video path, so no model changes are needed.
 - **Typed library** — `nexdl/py.typed` makes the inline annotations visible to
   downstream type checkers (PEP 561).
+- **Host allowlist** — `opts["allowed_hosts"]` is checked centrally in
+  `extract_info()` so the generic fallback cannot open arbitrary hosts.
+- **Parallel isolation** — each batch worker builds its own `HttpClient` and
+  cookie jar; progress output is suppressed to avoid interleaved lines.

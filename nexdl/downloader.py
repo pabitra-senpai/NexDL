@@ -210,18 +210,19 @@ class Downloader:
         subtitles: bool = False,
         sub_langs: list[str] | None = None,
         sub_format: str = "vtt",
+        autonumber: int | None = None,
     ) -> str:
         formats = select_formats(info, format_spec)
         if len(formats) == 1:
             fmt = formats[0]
             ext = "mp4" if fmt.protocol in {"hls", "dash"} else fmt.ext
-            path = format_template(output, info, ext)
+            path = format_template(output, info, ext, autonumber=autonumber)
             if fmt.protocol in {"hls", "dash"}:
                 path = self._save_manifest(fmt, path, overwrite, progress)
             else:
                 path = self._save(fmt, path, overwrite=overwrite, progress=progress)
         elif len(formats) == 2 and merge:
-            path = self._merge_download(info, formats, output, overwrite, progress)
+            path = self._merge_download(info, formats, output, overwrite, progress, autonumber)
         else:
             raise DownloadError(
                 "Select exactly one format, or two formats with merge enabled"
@@ -243,7 +244,14 @@ class Downloader:
         written: list[str] = []
         used: dict[str, int] = {}
         for lang, entries in info.subtitles.items():
-            if languages is not None and "all" not in languages and lang not in languages:
+            if (
+                languages is not None
+                and "all" not in languages
+                and not any(
+                    lang == wanted or lang.startswith(wanted + "-")
+                    for wanted in languages
+                )
+            ):
                 continue
             lang_key = sanitize_filename(lang, 40) or "subs"
             matching = [e for e in entries if e.get("ext") == sub_format] or list(entries)
@@ -273,13 +281,16 @@ class Downloader:
         output: str,
         overwrite: bool,
         progress: ProgressCallback | None,
+        autonumber: int | None = None,
     ) -> str:
         if not self.ffmpeg or not shutil.which(self.ffmpeg):
             raise MergeError("ffmpeg is required to merge separate video/audio formats")
         video, audio = formats
         if video.is_audio_only:
             video, audio = audio, video
-        directory = os.path.dirname(format_template(output, info, video.ext)) or "."
+        directory = os.path.dirname(
+            format_template(output, info, video.ext, autonumber=autonumber)
+        ) or "."
         os.makedirs(directory, exist_ok=True)
         temp_files: list[str] = []
         try:
@@ -288,7 +299,12 @@ class Downloader:
             temp_files.extend([vpath, apath])
             self._store(video, vpath, True, progress)
             self._store(audio, apath, True, progress)
-            final = format_template(output, info, video.ext if not audio.is_audio_only else "mp4")
+            final = format_template(
+                output,
+                info,
+                video.ext if not audio.is_audio_only else "mp4",
+                autonumber=autonumber,
+            )
             if os.path.exists(final) and not overwrite:
                 raise DownloadError(f"Output already exists: {final}")
             command = [
@@ -305,8 +321,10 @@ class Downloader:
                 "copy",
                 "-movflags",
                 "+faststart",
-                final,
             ]
+            if self._aac_filter(audio.acodec):
+                command.extend(["-bsf:a", "aac_adtstoasc"])
+            command.append(final)
             result = subprocess.run(command, capture_output=True, text=True)
             if result.returncode != 0:
                 raise MergeError(f"ffmpeg failed: {result.stderr.strip()}")

@@ -51,6 +51,22 @@ class VimeoIE(InfoExtractor):
         if not formats:
             raise ExtractorError("Vimeo returned no playable formats (the video may be private)")
 
+        subtitles: dict[str, list[dict[str, Any]]] = {}
+        tracks = files.get("textTracks") or {}
+        if isinstance(tracks, dict):
+            tracks = list(tracks.values())
+        for track in tracks:
+            track_url = url_or_none(track.get("url"))
+            lang = str_or_none(track.get("language") or track.get("lang")) or "und"
+            if track_url:
+                subtitles.setdefault(lang, []).append(
+                    {
+                        "url": track_url,
+                        "ext": "vtt",
+                        "name": str_or_none(track.get("label")) or lang,
+                    }
+                )
+
         thumbs = video.get("thumbs") or {}
         thumb = url_or_none(thumbs.get("large")) or url_or_none(thumbs.get("medium")) or url_or_none(thumbs.get("small"))
         return self._build_info(
@@ -63,4 +79,5 @@ class VimeoIE(InfoExtractor):
             thumbnail=thumb,
             duration=int_or_none(video.get("duration")),
             uploader=str_or_none(video.get("owner", {}).get("name")),
+            subtitles=subtitles,
         )

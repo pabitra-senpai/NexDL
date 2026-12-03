@@ -154,7 +154,11 @@ class YouTubeIE(InfoExtractor):
             page = self._page(f"https://www.youtube.com/watch?v={video_id}")
         except ExtractorError:
             pass
-        api_key = self._search(page, r'"INNERTUBE_API_KEY"\s*:\s*"([^"]+)"', default=_FALLBACK_KEY)
+        api_key = (
+            str_or_none(opts.get("api_key"))
+            or self._search(page, r'"INNERTUBE_API_KEY"\s*:\s*"([^"]+)"')
+            or _FALLBACK_KEY
+        )
         visitor_data = opts.get("visitor_data") or self._search(page, r'"VISITOR_DATA"\s*:\s*"([^"]+)"')
 
         requested_client = str(opts.get("client") or "android").lower()

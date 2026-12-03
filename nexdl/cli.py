@@ -112,6 +112,25 @@ def build_parser() -> argparse.ArgumentParser:
         help="seconds to wait before each HTTP request (default: 0)",
     )
     parser.add_argument(
+        "--api-key", default=None, help="override the YouTube InnerTube API key"
+    )
+    parser.add_argument(
+        "--user-agent", default=None, help="override the HTTP User-Agent header"
+    )
+    parser.add_argument(
+        "--referer", default=None, help="override the HTTP Referer header"
+    )
+    parser.add_argument(
+        "--allow-hosts", default=None,
+        help="comma-separated host allowlist (subdomains included)",
+    )
+    parser.add_argument(
+        "--playlist-start", type=int, default=1, help="first playlist entry (default: 1)"
+    )
+    parser.add_argument(
+        "--playlist-reverse", action="store_true", help="reverse playlist order"
+    )
+    parser.add_argument(
         "--timeout", type=float, default=20.0, help="network timeout in seconds"
     )
     parser.add_argument(
@@ -165,8 +184,12 @@ def _process(
     *,
     label: bool = False,
     archive: _Archive | None = None,
+    playlist_id: str | None = None,
+    autonumber: int | None = None,
 ) -> int:
     info = extract_info(url, http=http, **opts)
+    if playlist_id:
+        info.playlist_id = playlist_id
 
     if args.print_field:
         value = _field_value(info, args.print_field, args.format)
@@ -191,8 +214,10 @@ def _process(
         print(f"url        : {info.webpage_url}")
         return 0
 
+    quiet_progress = args.quiet or bool(args.batch_file and args.jobs > 1)
+
     def progress(downloaded: int, total: int | None, speed: float) -> None:
-        if args.quiet:
+        if quiet_progress:
             return
         percent = f"{downloaded / total * 100:5.1f}%" if total else "  --  "
         print(
@@ -213,6 +238,7 @@ def _process(
         subtitles=args.write_subs,
         sub_langs=args.sub_langs.split(",") if args.sub_langs else None,
         sub_format=args.sub_format,
+        autonumber=autonumber,
     )
     if archive is not None:
         archive.add(info.id)
@@ -242,17 +268,32 @@ def _run_url(
     playlist = extract_playlist(
         url, http=http, playlist_end=args.playlist_end, **opts
     )
+    entries = playlist.entries[max(0, args.playlist_start - 1) :]
+    if args.playlist_reverse:
+        entries = list(reversed(entries))
     if args.flat_playlist:
-        for entry in playlist.entries:
-            print(f"{entry['id']}\t{entry['title']}\t{entry['url']}")
+        if args.dump_json:
+            payload = playlist.to_dict()
+            payload["entries"] = entries
+            print(json.dumps(payload, indent=2, ensure_ascii=False))
+        else:
+            for entry in entries:
+                print(f"{entry['id']}\t{entry['title']}\t{entry['url']}")
         return 0
 
     status = 0
-    for entry in playlist.entries:
+    for number, entry in enumerate(entries, 1):
         if archive is not None and archive.has(entry["id"]):
             continue
         result = _process(
-            entry["url"], args, http, opts, label=True, archive=archive
+            entry["url"],
+            args,
+            http,
+            opts,
+            label=True,
+            archive=archive,
+            playlist_id=playlist.id,
+            autonumber=number,
         )
         if result and not status:
             status = result
@@ -269,29 +310,43 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     try:
-        cookies = None
-        if args.cookies:
-            cookies = _cookiejar.MozillaCookieJar(args.cookies)
-            cookies.load(ignore_discard=True, ignore_expires=True)
         proxies = {"http": args.proxy, "https": args.proxy} if args.proxy else None
-        http = HttpClient(
-            timeout=args.timeout,
-            verify=not args.no_verify,
-            sleep_requests=args.sleep_requests,
-            cookiejar=cookies,
-            proxies=proxies,
-        )
-        if args.add_headers:
-            for item in args.add_headers:
-                key, separator, value = item.partition(":")
-                if separator:
-                    http.headers[key.strip()] = value.strip()
 
+        def build_http() -> HttpClient:
+            # Each worker gets its own client and cookie jar, so parallel
+            # batches never share a mutable urllib cookie processor.
+            jar = None
+            if args.cookies:
+                jar = _cookiejar.MozillaCookieJar(args.cookies)
+                jar.load(ignore_discard=True, ignore_expires=True)
+            client = HttpClient(
+                timeout=args.timeout,
+                verify=not args.no_verify,
+                sleep_requests=args.sleep_requests,
+                cookiejar=jar,
+                proxies=proxies,
+            )
+            if args.user_agent:
+                client.headers["User-Agent"] = args.user_agent
+            if args.referer:
+                client.headers["Referer"] = args.referer
+            if args.add_headers:
+                for item in args.add_headers:
+                    key, separator, value = item.partition(":")
+                    if separator:
+                        client.headers[key.strip()] = value.strip()
+            return client
+
+        http = build_http()
         opts: dict[str, Any] = {"client": args.client}
         if args.po_token:
             opts["po_token"] = args.po_token
         if args.visitor_data:
             opts["visitor_data"] = args.visitor_data
+        if args.api_key:
+            opts["api_key"] = args.api_key
+        if args.allow_hosts:
+            opts["allowed_hosts"] = args.allow_hosts.split(",")
 
         archive = _Archive(args.download_archive) if args.download_archive else None
         if archive is not None:
@@ -311,7 +366,9 @@ def main(argv: list[str] | None = None) -> int:
             with ThreadPoolExecutor(max_workers=args.jobs) as pool:
                 results = list(
                     pool.map(
-                        lambda item: _run_url(item, args, http, opts, archive, label=True),
+                        lambda item: _run_url(
+                            item, args, build_http(), opts, archive, label=True
+                        ),
                         urls,
                     )
                 )

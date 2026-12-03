@@ -74,6 +74,20 @@ class GenericIE(InfoExtractor):
                     self._format(media_url, format_id=f"html{len(formats)}", ext=determine_ext(media_url), format_note="html media", source="generic:html")
                 )
 
+        subtitles: dict[str, list[dict[str, Any]]] = {}
+        for tag in re.findall(r"<track\b[^>]*>", page, re.I):
+            src = self._search(tag, r'\bsrc\s*=\s*["\']([^"\']+)["\']')
+            if not src:
+                continue
+            track_url = url_or_none(urllib.parse.urljoin(url, html.unescape(src)))
+            if not track_url:
+                continue
+            lang = self._search(tag, r'\bsrclang\s*=\s*["\']([^"\']+)["\']', default="und") or "und"
+            label = self._search(tag, r'\blabel\s*=\s*["\']([^"\']+)["\']') or lang
+            subtitles.setdefault(lang, []).append(
+                {"url": track_url, "ext": "vtt", "name": label}
+            )
+
         if not formats:
             for media_url in re.findall(r'https?://[^\s"\'<>\\]+\.(?:mp4|m3u8|webm|m4a|mp3)(?:\?[^\s"\'<>]*)?', page, re.I):
                 media_url = html.unescape(media_url)
@@ -99,6 +113,7 @@ class GenericIE(InfoExtractor):
             unique,
             thumbnail=html.unescape(thumb) if thumb else None,
             duration=duration,
+            subtitles=subtitles,
         )
 
     @staticmethod
