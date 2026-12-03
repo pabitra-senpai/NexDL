@@ -201,7 +201,7 @@ def load_rules() -> Iterator[dict[str, Any]]:
     RULE_LOAD_ERRORS.clear()
     try:
         root = resources.files(_PACKAGE).joinpath(_RULES_DIR)
-        paths = sorted(root.iterdir())
+        paths = sorted(root.iterdir(), key=lambda item: item.name)
     except (FileNotFoundError, ModuleNotFoundError, TypeError):
         return
     seen: set[str] = set()

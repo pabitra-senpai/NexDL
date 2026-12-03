@@ -15,7 +15,7 @@ from typing import Iterator
 try:
     import fcntl
 except ImportError:  # Windows
-    fcntl = None
+    fcntl = None  # type: ignore[assignment]
 from typing import Any
 
 from .downloader import Downloader, select_formats
