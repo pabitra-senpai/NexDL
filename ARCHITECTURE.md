@@ -22,6 +22,8 @@ nexdl/
     bluesky.py     AT Protocol XRPC
     generic.py     JSON-LD / meta / HTML media / regex fallback
   playlist.py      YouTube playlist/channel discovery (flat entries)
+  declarative.py   JSON rules -> InfoExtractor subclasses (dotted JSON paths)
+  extractors/rules/  *.json rule files (underscore-prefixed files ignored)
   downloader.py    format selector, resumable HTTP, bounded-parallel HLS/DASH segments, decrypt callback, ffmpeg merge, subtitles, extended output templates
   cli.py           command line front end
 ```
@@ -106,3 +108,5 @@ by advertising their class under the `nexdl.extractors` entry-point group;
   redirects are re-checked against `allowed_hosts`.
 - **Integrity** — optional `Format.sha256` is verified before a `.part` file is
   promoted; archive files use a cross-process lock where available.
+- **Declarative scaling** — simple sites are JSON rules resolved by one engine;
+  dedicated Python extractors remain for complex sites and are registered first.

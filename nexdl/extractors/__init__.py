@@ -10,6 +10,7 @@ import urllib.parse
 from importlib.metadata import entry_points
 from typing import Any, Iterable
 
+from ..declarative import load_rules, make_extractor
 from ..exceptions import UnsupportedURL
 from ..models import MediaInfo
 from ..networking import HttpClient
@@ -76,8 +77,18 @@ def _load_external_extractors(
     return found
 
 
+_BUILTIN_NAMES = {cls.IE_NAME for cls in _BUILTIN_EXTRACTORS}
+_RULE_EXTRACTORS = [
+    make_extractor(rule)
+    for rule in load_rules()
+    if rule.get("name") not in _BUILTIN_NAMES
+]
+
 EXTRACTORS: list[type[InfoExtractor]] = (
-    _BUILTIN_EXTRACTORS + _load_external_extractors() + [GenericIE]
+    _BUILTIN_EXTRACTORS
+    + _load_external_extractors()
+    + _RULE_EXTRACTORS
+    + [GenericIE]
 )
 
 __all__ = [

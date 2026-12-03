@@ -340,6 +340,16 @@ registered before `GenericIE`, and broken or unrelated entry points are skipped.
 The registry is assembled at import time, so install plugins before importing
 `nexdl`.
 
+### Declarative rules (no Python needed)
+
+Simple sites can be added as a JSON rule in `nexdl/extractors/rules/` — one
+generic engine turns it into a real extractor. Copy
+[`_template.json`](nexdl/extractors/rules/_template.json) to `my-site.json`,
+set `name`, `url_pattern`, public endpoints and dotted JSON paths for fields
+and formats. Files starting with `_` are ignored. Rules are registered before
+`GenericIE`, and broken rules are reported in `declarative.RULE_LOAD_ERRORS`.
+This is the scaling path toward many sites without growing core code.
+
 ## Playlists
 
 `extract_playlist(url)` resolves a YouTube playlist or channel into ordered flat

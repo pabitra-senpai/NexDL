@@ -64,6 +64,25 @@ class GenericIE(InfoExtractor):
                     self._format(media_url, format_id=prop.replace(":", "_"), ext=determine_ext(media_url), format_note=prop, source="generic:meta")
                 )
 
+        for found in re.finditer(
+            r'"(?:videoUrl|streamUrl|mediaUrl|playbackUrl|contentUrl|file)"'
+            r'\s*:\s*"([^"\s]+)"',
+            page,
+            re.I,
+        ):
+            raw = html.unescape(found.group(1)).replace("\\/", "/")
+            media_url = url_or_none(urllib.parse.urljoin(url, raw))
+            if media_url:
+                formats.append(
+                    self._format(
+                        media_url,
+                        format_id=f"json{len(formats)}",
+                        ext=determine_ext(media_url),
+                        format_note="json blob",
+                        source="generic:json",
+                    )
+                )
+
         for tag in re.findall(r"<(?:video|source|audio)\b[^>]*>", page, re.I):
             src = self._search(tag, r'\bsrc\s*=\s*["\']([^"\']+)["\']')
             if not src:

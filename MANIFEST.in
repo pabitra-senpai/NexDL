@@ -6,5 +6,6 @@ include CHANGELOG.md
 include CONTRIBUTING.md
 include assets/nexdl-logo.png
 include data/sites.json
+recursive-include nexdl/extractors/rules *.json
 recursive-include examples *.py
 recursive-include tests *.py

@@ -28,7 +28,7 @@ nexdl = "nexdl.cli:main"
 include = ["nexdl*"]
 
 [tool.setuptools.package-data]
-nexdl = ["py.typed"]
+nexdl = ["py.typed", "extractors/rules/*.json"]
 
 [tool.unittest]
 start-dir = "tests"

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+- Declarative extractor engine: JSON rules in `nexdl/extractors/rules/` become
+  real `InfoExtractor` subclasses; includes a template and `RULE_LOAD_ERRORS`.
+- Generic fallback now discovers media URLs in embedded JSON blobs.
+
 ### Fixed
 - Unexpected extractor exceptions are wrapped in `ExtractorError` with context.
 - Host allowlist is re-checked after HTTP redirects.

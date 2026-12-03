@@ -12,7 +12,11 @@ NexDL is stdlib-only at runtime. Keep it that way: no third-party imports in
    or ship it as a plugin under the `nexdl.extractors` entry-point group.
 5. Add an offline test with `tests/fakes.py::FakeHttpClient` — no network calls.
 
-See `examples/plugin.py` for a minimal external extractor.
+See `examples/plugin.py` for a minimal external extractor. For simple sites,
+prefer a declarative JSON rule: copy
+`nexdl/extractors/rules/_template.json` to `my-site.json` and fill in public
+endpoints and dotted JSON paths — no Python class needed. Complex sites still
+get a dedicated extractor class.
 
 ## Tests and checks
 

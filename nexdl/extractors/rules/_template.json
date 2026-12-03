@@ -1,0 +1,44 @@
+{
+  "_comment": "Template only. Files starting with '_' are ignored by the loader. Copy to my-site.json and fill in public endpoint details.",
+  "name": "my-site",
+  "description": "Example declarative rule",
+  "url_pattern": "(?ix)^https?://(?:www\\.)?my-site\\.invalid/watch\\?v=(?P<id>[\\w-]+)",
+  "endpoints": [
+    {
+      "method": "GET",
+      "url": "https://api.my-site.invalid/video/{id}",
+      "headers": {"Referer": "https://my-site.invalid/"}
+    }
+  ],
+  "fields": {
+    "title": ["data.title", "title"],
+    "duration": ["data.duration", "data.lengthSeconds"],
+    "thumbnail": ["data.thumbnail", "data.poster"],
+    "description": "data.description",
+    "uploader": "data.author.name",
+    "id": "data.id"
+  },
+  "formats": [
+    {
+      "source": "data.formats.*",
+      "url": ["url", "src"],
+      "format_id": "id",
+      "ext": "ext",
+      "width": "width",
+      "height": "height",
+      "tbr": "bitrate",
+      "fps": "fps",
+      "vcodec": "vcodec",
+      "acodec": "acodec",
+      "protocol": "protocol",
+      "http_headers": {"Referer": "https://my-site.invalid/"}
+    }
+  ],
+  "subtitles": {
+    "source": "data.captions.*",
+    "url": "url",
+    "lang": ["language", "lang"],
+    "name": "label",
+    "ext": "ext"
+  }
+}
