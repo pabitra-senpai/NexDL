@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -16,6 +17,7 @@ from .exceptions import DownloadError, ExtractorError, MergeError, NetworkError
 from .models import Format, MediaInfo
 from .networking import HttpClient
 from .utils import (
+    determine_ext,
     format_template,
     parse_m3u8_master,
     parse_m3u8_media,
@@ -37,7 +39,9 @@ def _matches(fmt: Format, expression: str) -> bool:
             if fmt.ext != part:
                 return False
             continue
-        match = re.match(r"(height|width|tbr|fps)\s*(<=|>=|==|=|<|>)\s*(\d+(?:\.\d+)?)", part)
+        match = re.match(
+            r"(height|width|tbr|fps)\s*(<=|>=|==|!=|=|<|>)\s*(\d+(?:\.\d+)?)", part
+        )
         if match:
             key, op, value = match.group(1), match.group(2), float(match.group(3))
             actual = getattr(fmt, key, None)
@@ -51,6 +55,7 @@ def _matches(fmt: Format, expression: str) -> bool:
                 "=": actual == value,
                 "<": actual < value,
                 ">": actual > value,
+                "!=": actual != value,
             }
             if not tests[op]:
                 return False
@@ -68,21 +73,30 @@ def _matches(fmt: Format, expression: str) -> bool:
 
 
 def select_formats(info: MediaInfo, spec: str = "best") -> list[Format]:
-    """Resolve a yt-dlp-like format selector into concrete formats.
+    """Resolve a yt-dlp-like selector, trying ``/`` alternatives in order."""
+    last: DownloadError | None = None
+    for option in (spec or "best").split("/"):
+        try:
+            return _select_formats(info, option)
+        except DownloadError as exc:
+            last = exc
+    raise last or DownloadError(f"No formats match selector: {spec}")
 
-    Examples: ``best``, ``worst``, ``best[height<=720]``, ``audio``,
-    ``bestvideo+bestaudio``, ``22``, ``18+140``.
-    """
+
+def _select_formats(info: MediaInfo, spec: str) -> list[Format]:
+    """Resolve one selector alternative into concrete formats."""
     spec = (spec or "best").strip()
     selected: list[Format] = []
     for token in spec.split("+"):
         token = token.strip()
         if not token:
             continue
-        prefix, _, bracket = token.partition("[")
-        expression = bracket.rstrip("]") if bracket else ""
+        head = re.match(r"^([^\[]*)(.*)$", token)
+        prefix = (head.group(1) if head else token).strip()
+        brackets = re.findall(r"\[([^\]]*)\]", head.group(2) if head else "")
+        expression = " & ".join(brackets)
         # Bare "id=140" / "format_id=140" is an expression, not a format id.
-        if not bracket and re.match(r"(?:id|format_id)\s*(?:==|=|!=)\s*\S+$", token):
+        if not brackets and re.match(r"(?:id|format_id)\s*(?:==|=|!=)\s*\S+$", token):
             prefix, expression = "best", token
         pool = [f for f in info.formats if _matches(f, expression)]
         mode = prefix.strip().lower() or "best"
@@ -144,6 +158,7 @@ class Downloader:
         self.segment_retries = max(0, segment_retries)
         self.decrypt_segment = decrypt_segment
         self.last_subtitles: list[str] = []
+        self.last_sidecars: list[str] = []
 
     def _cancelled(self) -> bool:
         if self.cancel_check is None:
@@ -224,6 +239,12 @@ class Downloader:
         sub_langs: list[str] | None = None,
         sub_format: str = "vtt",
         autonumber: int | None = None,
+        write_info_json: bool = False,
+        write_thumbnail: bool = False,
+        write_description: bool = False,
+        add_metadata: bool = False,
+        embed_thumbnail: bool = False,
+        convert_format: str | None = None,
     ) -> str:
         formats = select_formats(info, format_spec)
         if len(formats) == 1:
@@ -240,9 +261,18 @@ class Downloader:
             raise DownloadError(
                 "Select exactly one format, or two formats with merge enabled"
             )
+        if add_metadata or embed_thumbnail or convert_format:
+            path = self._postprocess(
+                info, path, add_metadata, embed_thumbnail, convert_format
+            )
         self.last_subtitles = []
         if subtitles and info.subtitles:
             self.last_subtitles = self._save_subtitles(info, path, sub_langs, sub_format)
+        self.last_sidecars = []
+        if write_info_json or write_thumbnail or write_description:
+            self.last_sidecars = self._write_sidecars(
+                info, path, write_info_json, write_thumbnail, write_description
+            )
         return path
 
     def _save_subtitles(
@@ -285,6 +315,153 @@ class Downloader:
                     handle.write(text)
                 written.append(target)
         return written
+
+    def _write_sidecars(
+        self,
+        info: MediaInfo,
+        path: str,
+        info_json: bool,
+        thumbnail: bool,
+        description: bool,
+    ) -> list[str]:
+        """Write metadata sidecars next to the media file."""
+        base = path.rpartition(".")[0] or path
+        written: list[str] = []
+        if info_json:
+            target = base + ".info.json"
+            with open(target, "w", encoding="utf-8") as handle:
+                json.dump(info.to_dict(), handle, indent=2, ensure_ascii=False)
+            written.append(target)
+        if description and info.description:
+            target = base + ".description"
+            with open(target, "w", encoding="utf-8") as handle:
+                handle.write(info.description)
+            written.append(target)
+        if thumbnail and info.thumbnail:
+            try:
+                data = self.http.get(info.thumbnail).content
+            except Exception:
+                data = b""
+            if data:
+                target = base + "." + determine_ext(info.thumbnail)
+                with open(target, "wb") as handle:
+                    handle.write(data)
+                written.append(target)
+        return written
+
+    def _ffmpeg(self, command: list[str], target: str) -> None:
+        result = subprocess.run(command, capture_output=True, text=True)
+        if result.returncode != 0 or not os.path.exists(target):
+            raise MergeError(f"ffmpeg failed: {result.stderr.strip()}")
+
+    @staticmethod
+    def _temp_path(path: str, suffix: str) -> str:
+        base, dot, ext = path.rpartition(".")
+        return f"{base}.{suffix}.{ext}" if dot else f"{path}.{suffix}"
+
+    def _postprocess(
+        self,
+        info: MediaInfo,
+        path: str,
+        add_metadata: bool,
+        embed_thumbnail: bool,
+        convert_format: str | None,
+    ) -> str:
+        """Optional ffmpeg passes: metadata/chapters, thumbnail and convert."""
+        if not self.ffmpeg or not shutil.which(self.ffmpeg):
+            raise MergeError("ffmpeg is required for post-processing")
+        current = path
+
+        if add_metadata:
+            target = self._temp_path(current, "meta")
+            meta_path = target + ".ffmeta"
+            clean = lambda value: str(value or "").replace("\n", " ").replace("\\", "\\\\")
+            lines = [
+                ";FFMETADATA1",
+                f"title={clean(info.title)}",
+                f"artist={clean(info.uploader)}",
+            ]
+            if info.timestamp:
+                lines.append(f"date={info.timestamp}")
+            for chapter in info.chapters:
+                start = int(chapter.get("start_time") or 0)
+                end = int(chapter.get("end_time") or start + 1)
+                lines.extend(
+                    [
+                        "[CHAPTER]",
+                        "TIMEBASE=1/1",
+                        f"START={start}",
+                        f"END={max(end, start + 1)}",
+                        f"title={clean(chapter.get('title'))}",
+                    ]
+                )
+            with open(meta_path, "w", encoding="utf-8") as handle:
+                handle.write("\n".join(lines) + "\n")
+            try:
+                self._ffmpeg(
+                    [
+                        self.ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+                        "-i", current, "-i", meta_path,
+                        "-map_metadata", "0", "-map_chapters", "1",
+                        "-c", "copy", target,
+                    ],
+                    target,
+                )
+                os.replace(target, current)
+            finally:
+                if os.path.exists(meta_path):
+                    os.remove(meta_path)
+                if os.path.exists(target):
+                    os.remove(target)
+
+        if embed_thumbnail and info.thumbnail:
+            target = self._temp_path(current, "thumb")
+            thumb_path = target + "." + determine_ext(info.thumbnail)
+            try:
+                data = self.http.get(info.thumbnail).content
+            except Exception:
+                data = b""
+            if not data:
+                raise MergeError("Could not fetch thumbnail for embedding")
+            with open(thumb_path, "wb") as handle:
+                handle.write(data)
+            try:
+                self._ffmpeg(
+                    [
+                        self.ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+                        "-i", current, "-i", thumb_path,
+                        "-map", "0", "-map", "1", "-c", "copy",
+                        "-disposition:v:1", "attached_pic", target,
+                    ],
+                    target,
+                )
+                os.replace(target, current)
+            finally:
+                if os.path.exists(thumb_path):
+                    os.remove(thumb_path)
+                if os.path.exists(target):
+                    os.remove(target)
+
+        if convert_format:
+            base, _, _ = current.rpartition(".")
+            target = (base or current) + "." + convert_format.lstrip(".")
+            if target == current:
+                return current
+            command = [
+                self.ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+                "-i", current, "-c", "copy", target,
+            ]
+            result = subprocess.run(command, capture_output=True, text=True)
+            if result.returncode != 0 or not os.path.exists(target):
+                command = [
+                    self.ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+                    "-i", current, target,
+                ]
+                self._ffmpeg(command, target)
+            if current != target and os.path.exists(current):
+                os.remove(current)
+            current = target
+        return current
 
     # ---- internals -----------------------------------------------------
     def _merge_download(

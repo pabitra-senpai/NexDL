@@ -75,6 +75,24 @@ def parse_duration(value: Any) -> int | None:
     return None
 
 
+def parse_chapters(description: str | None) -> list[dict[str, Any]]:
+    """Parse ``00:00 Intro`` / ``1:02:03 Topic`` lines from a description."""
+    if not description:
+        return []
+    found: list[dict[str, Any]] = []
+    for line in description.splitlines():
+        match = re.match(r"^\s*(\d{1,2}:\d{2}(?::\d{2})?)\s*[^\w]*\s*(.+?)\s*$", line)
+        if not match:
+            continue
+        start = parse_duration(match.group(1))
+        if start is None:
+            continue
+        found.append({"start_time": start, "end_time": None, "title": match.group(2)})
+    for index, chapter in enumerate(found[:-1]):
+        chapter["end_time"] = found[index + 1]["start_time"]
+    return found
+
+
 def sanitize_filename(name: str, max_len: int = 120) -> str:
     """Cross-platform filename sanitation (no path separators, no control chars)."""
     name = html.unescape(name or "").strip()

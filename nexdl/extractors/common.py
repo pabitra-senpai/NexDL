@@ -11,7 +11,15 @@ from typing import Any, Match
 from ..exceptions import ExtractorError, NexDLError, UnsupportedURL
 from ..models import Format, MediaInfo
 from ..networking import HttpClient
-from ..utils import determine_ext, int_or_none, parse_json_ld, search_regex, str_or_none, url_or_none
+from ..utils import (
+    determine_ext,
+    int_or_none,
+    parse_chapters,
+    parse_json_ld,
+    search_regex,
+    str_or_none,
+    url_or_none,
+)
 
 
 class InfoExtractor(ABC):
@@ -50,6 +58,8 @@ class InfoExtractor(ABC):
             raise ExtractorError(f"{self.IE_NAME} returned an invalid result")
         info.extractor = info.extractor or self.IE_NAME
         info.webpage_url = info.webpage_url or url
+        if not info.chapters and info.description:
+            info.chapters = parse_chapters(info.description)
         if not info.formats:
             raise ExtractorError("No downloadable formats were found")
         return info

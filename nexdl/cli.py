@@ -80,6 +80,24 @@ def build_parser() -> argparse.ArgumentParser:
         "--visitor-data", default=None, help="optional YouTube visitor data"
     )
     parser.add_argument(
+        "--write-info-json", action="store_true", help="save metadata as .info.json"
+    )
+    parser.add_argument(
+        "--write-thumbnail", action="store_true", help="save the thumbnail"
+    )
+    parser.add_argument(
+        "--write-description", action="store_true", help="save the description as text"
+    )
+    parser.add_argument(
+        "--add-metadata", action="store_true", help="write title/artist and chapters with ffmpeg"
+    )
+    parser.add_argument(
+        "--embed-thumbnail", action="store_true", help="attach the thumbnail with ffmpeg"
+    )
+    parser.add_argument(
+        "--convert-format", default=None, help="remux the result to another extension"
+    )
+    parser.add_argument(
         "--write-subs", action="store_true", help="download available subtitles"
     )
     parser.add_argument(
@@ -265,6 +283,12 @@ def _process(
         sub_langs=args.sub_langs.split(",") if args.sub_langs else None,
         sub_format=args.sub_format,
         autonumber=autonumber,
+        write_info_json=args.write_info_json,
+        write_thumbnail=args.write_thumbnail,
+        write_description=args.write_description,
+        add_metadata=args.add_metadata,
+        embed_thumbnail=args.embed_thumbnail,
+        convert_format=args.convert_format,
     )
     if archive is not None:
         archive.add(info.id)
@@ -276,6 +300,9 @@ def _process(
                 print(f"Subtitles: {names}")
             elif info.subtitles:
                 print("Subtitles: none saved")
+        if downloader.last_sidecars:
+            names = ", ".join(os.path.basename(item) for item in downloader.last_sidecars)
+            print(f"Sidecars: {names}")
     return 0
 
 

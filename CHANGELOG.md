@@ -3,6 +3,11 @@
 ## Unreleased
 
 ### Added
+- Post-processing: `--add-metadata` (title/artist/chapters via ffmetadata),
+  `--embed-thumbnail`, `--convert-format`.
+- Sidecar files: `--write-info-json`, `--write-thumbnail`, `--write-description`.
+- `MediaInfo.chapters` auto-parsed from description timestamp lines.
+- Selector DSL: multiple brackets, numeric `!=` and `/` fallback alternatives.
 - Declarative extractor engine: JSON rules in `nexdl/extractors/rules/` become
   real `InfoExtractor` subclasses; includes a template and `RULE_LOAD_ERRORS`.
 - Generic fallback now discovers media URLs in embedded JSON blobs.

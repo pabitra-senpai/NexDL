@@ -152,6 +152,12 @@ bridge. All `timestamp` values are Unix seconds.
 | `--client` | `android` | YouTube client: `android`, `ios`, `web`, `tv` |
 | `--po-token` | — | Caller-supplied PoToken |
 | `--visitor-data` | — | Caller-supplied YouTube visitor data |
+| `--write-info-json` | off | Save `to_dict()` as `<name>.info.json` |
+| `--write-thumbnail` | off | Save the thumbnail next to the media |
+| `--write-description` | off | Save the description as text |
+| `--add-metadata` | off | Write title/artist and chapters with ffmpeg |
+| `--embed-thumbnail` | off | Attach the thumbnail with ffmpeg |
+| `--convert-format` | — | Remux to another extension (e.g. `mkv`) |
 | `--write-subs` | off | Download available subtitle tracks |
 | `--sub-langs` | — | Comma-separated language filter, e.g. `en,bn` (default: all) |
 | `--sub-format` | `vtt` | Subtitle extension/format for saved files |
@@ -192,6 +198,8 @@ Pass these as keyword arguments to `extract_info(url, **opts)`,
 | `allow_third_party_fallback` | Twitter/X | Opt in to `api.vxtwitter.com` when syndication fails (off by default) |
 | `timeout` | all | Per-call network timeout when no custom `http` client is passed |
 | `subtitles`, `sub_langs`, `sub_format` | Downloader | Write available subtitle tracks (default off, all languages, `vtt`) |
+| `write_info_json`, `write_thumbnail`, `write_description` | Downloader | Save metadata sidecars; paths land in `Downloader.last_sidecars` |
+| `add_metadata`, `embed_thumbnail`, `convert_format` | Downloader | Optional ffmpeg post-processing (needs ffmpeg) |
 | `decrypt_segment` | Downloader | `callback(data, key_attrs) -> bytes` for AES-128 HLS; no keys are bundled |
 | `cookiejar`, `proxies`, `sleep_requests`, `diagnostics` | HttpClient | Stdlib cookie jar, proxy map, request delay and a bounded diagnostics list for host apps |
 | `extractor_retries` | all | Retry transient metadata failures with a small backoff (default 0) |
@@ -226,6 +234,9 @@ info = extract_info(
 | `best[ext=mp4]` | Filter by `acodec`, `vcodec`, `ext`, `protocol`, `id` or `format_id` |
 | `22`, `id=140` | Select by format id |
 | `22+140`, `bestvideo+bestaudio` | Download two formats; `Downloader` merges them with ffmpeg |
+| `best[height<=720][ext=mp4]` | Multiple filters combine with `&` |
+| `best[height!=480]` | Numeric inequality |
+| `bestvideo+bestaudio/best` | Fallback: try the left side, then the right |
 
 Multiple filters can be combined with `&`, for example `best[height<=720&ext=mp4]`.
 `Downloader.download()` also accepts `progress` as

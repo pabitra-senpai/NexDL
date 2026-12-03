@@ -24,7 +24,7 @@ nexdl/
   playlist.py      YouTube playlist/channel discovery (flat entries)
   declarative.py   JSON rules -> InfoExtractor subclasses (dotted JSON paths)
   extractors/rules/  *.json rule files (underscore-prefixed files ignored)
-  downloader.py    format selector, resumable HTTP, bounded-parallel HLS/DASH segments, decrypt callback, ffmpeg merge, subtitles, extended output templates
+  downloader.py    format selector (with fallback), resumable HTTP, bounded-parallel HLS/DASH segments, decrypt callback, ffmpeg merge, subtitles, sidecars, post-processing
   cli.py           command line front end
 ```
 
@@ -110,3 +110,8 @@ by advertising their class under the `nexdl.extractors` entry-point group;
   promoted; archive files use a cross-process lock where available.
 - **Declarative scaling** — simple sites are JSON rules resolved by one engine;
   dedicated Python extractors remain for complex sites and are registered first.
+- **Post-processing** — optional ffmpeg passes write metadata/chapters, attach
+  a thumbnail or remux; sidecars (`.info.json`, `.description`, thumbnail) are
+  written next to the media and reported via `Downloader.last_sidecars`.
+- **Chapters** — parsed from ``00:00 Title`` description lines for every site,
+  exposed in `MediaInfo.chapters` and written as ffmetadata when requested.

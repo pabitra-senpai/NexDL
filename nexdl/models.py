@@ -86,6 +86,7 @@ class MediaInfo:
     subtitles: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     playlist_id: str | None = None
     autonumber: int | None = None
+    chapters: list[dict[str, Any]] = field(default_factory=list)
 
     def get_format(self, format_id: str) -> Format | None:
         return next((f for f in self.formats if f.format_id == format_id), None)
