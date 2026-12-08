@@ -239,7 +239,7 @@ info = extract_info(
 | `audio`, `bestaudio` | Audio-only formats |
 | `video`, `bestvideo` | Video-only formats (merge with `bestaudio`) |
 | `best[height<=720]` | Filter by `height`, `width`, `tbr` or `fps` with `<=`, `>=`, `==`, `<`, `>` |
-| `best[ext=mp4]` | Filter by `acodec`, `vcodec`, `ext`, `protocol`, `id` or `format_id` |
+| `best[ext=mp4]` | Filter by `acodec`, `vcodec`, `ext`, `protocol`, `id`, `format_id` or `source` |
 | `22`, `id=140` | Select by format id |
 | `22+140`, `bestvideo+bestaudio` | Download two formats; `Downloader` merges them with ffmpeg |
 | `best[height<=720][ext=mp4]` | Multiple filters combine with `&` |

@@ -60,7 +60,7 @@ def _matches(fmt: Format, expression: str) -> bool:
             if not tests[op]:
                 return False
             continue
-        match = re.match(r"(acodec|vcodec|ext|protocol|id|format_id)\s*(==|!=|=)\s*([^\s]+)", part)
+        match = re.match(r"(acodec|vcodec|ext|protocol|id|format_id|source)\s*(==|!=|=)\s*([^\s]+)", part)
         if match:
             key, op, expected = match.groups()
             actual = str(getattr(fmt, "format_id" if key in {"id", "format_id"} else key, "") or "")
