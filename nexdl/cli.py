@@ -171,6 +171,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--audio-format", default="mp3", help="audio format for --extract-audio (default: mp3)"
     )
     parser.add_argument(
+        "--embed-subs", action="store_true", help="embed subtitles into the video with ffmpeg"
+    )
+    parser.add_argument(
         "--api-key", default=None, help="override the YouTube InnerTube API key"
     )
     parser.add_argument(
@@ -347,6 +350,7 @@ def _process(
         convert_format=args.convert_format,
         extract_audio=args.extract_audio,
         audio_format=args.audio_format,
+        embed_subs=args.embed_subs,
     )
     if archive is not None:
         archive.add(info.id)

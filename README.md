@@ -183,6 +183,7 @@ bridge. All `timestamp` values are Unix seconds.
 | `--fragment-retries` | `2` | HLS/DASH segment retries |
 | `--extract-audio` | off | Extract audio only with ffmpeg |
 | `--audio-format` | `mp3` | Audio format for `--extract-audio` |
+| `--embed-subs` | off | Embed subtitles into the video with ffmpeg |
 | `--diagnostics` | off | Print retry/plugin diagnostics to stderr |
 | `--timeout` | `20.0` | Network timeout in seconds |
 | `--no-verify` | off | Disable TLS verification |

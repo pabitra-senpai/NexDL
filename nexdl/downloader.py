@@ -265,6 +265,7 @@ class Downloader:
         convert_format: str | None = None,
         extract_audio: bool = False,
         audio_format: str = "mp3",
+        embed_subs: bool = False,
     ) -> str:
         formats = select_formats(info, format_spec)
         if len(formats) == 1:
@@ -287,6 +288,8 @@ class Downloader:
             )
         if extract_audio:
             path = self._extract_audio(path, audio_format)
+        if embed_subs:
+            path = self._embed_subtitles(info, path)
         self.last_subtitles = []
         if subtitles and info.subtitles:
             self.last_subtitles = self._save_subtitles(info, path, sub_langs, sub_format)
@@ -510,6 +513,58 @@ class Downloader:
         if os.path.exists(path) and path != target:
             os.remove(path)
         return target
+
+    def _embed_subtitles(self, info: MediaInfo, path: str) -> str:
+        """Embed available subtitle tracks into the video with ffmpeg."""
+        if not self.ffmpeg or not shutil.which(self.ffmpeg):
+            raise MergeError("ffmpeg is required for --embed-subs")
+        if not info.subtitles:
+            return path
+        import tempfile
+
+        base, _, _ = path.rpartition(".")
+        target = (base or path) + ".embedded.mp4"
+        inputs = [path]
+        command = [self.ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", path]
+        sub_files: list[str] = []
+        try:
+            stream_index = 0
+            for lang in sorted(info.subtitles):
+                for entry in info.subtitles[lang]:
+                    sub_url = str(entry.get("url") or "")
+                    if not sub_url:
+                        continue
+                    try:
+                        text = self.http.get_text(
+                            sub_url, headers={"Accept": "text/vtt,text/plain,*/*"}
+                        )
+                    except Exception:
+                        continue
+                    sub_fd, sub_path = tempfile.mkstemp(suffix=".vtt")
+                    with os.fdopen(sub_fd, "w", encoding="utf-8") as handle:
+                        handle.write(text)
+                    sub_files.append(sub_path)
+                    command.extend(["-i", sub_path])
+                    command.extend(["-c:s", "mov_text"])
+                    stream_index += 1
+            if stream_index == 0:
+                return path
+            command.extend(["-c", "copy", "-map", "0"])
+            for i in range(stream_index):
+                command.extend(["-map", f"{i + 1}"])
+            command.append(target)
+            result = subprocess.run(command, capture_output=True, text=True)
+            if result.returncode != 0 or not os.path.exists(target):
+                raise MergeError(f"ffmpeg subtitle embedding failed: {result.stderr.strip()}")
+            if os.path.exists(path) and path != target:
+                os.remove(path)
+            return target
+        finally:
+            for sub_path in sub_files:
+                try:
+                    os.remove(sub_path)
+                except OSError:
+                    pass
 
     # ---- internals -----------------------------------------------------
     def _merge_download(
