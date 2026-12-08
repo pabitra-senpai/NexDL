@@ -149,6 +149,7 @@ class Downloader:
         cancel_check: Callable[[], bool] | None = None,
         segment_retries: int = 2,
         decrypt_segment: DecryptCallback | None = None,
+        limit_rate: int | None = None,
     ) -> None:
         self.http = http or HttpClient()
         self.ffmpeg = ffmpeg
@@ -157,6 +158,7 @@ class Downloader:
         self.cancel_check = cancel_check
         self.segment_retries = max(0, segment_retries)
         self.decrypt_segment = decrypt_segment
+        self.limit_rate = limit_rate
         self.last_subtitles: list[str] = []
         self.last_sidecars: list[str] = []
 
@@ -167,6 +169,22 @@ class Downloader:
             return bool(self.cancel_check())
         except Exception:
             return False
+
+    def _throttle(self, n: int) -> None:
+        """Sleep if the download is faster than ``limit_rate`` bytes/sec."""
+        if not self.limit_rate:
+            return
+        now = time.monotonic()
+        if not hasattr(self, "_rate_start"):
+            self._rate_start = now
+        if not hasattr(self, "_rate_downloaded"):
+            self._rate_downloaded = 0
+        self._rate_downloaded += n
+        expected = self._rate_downloaded / self.limit_rate
+        elapsed = now - self._rate_start
+        delay = expected - elapsed
+        if delay > 0:
+            time.sleep(delay)
 
     def _with_retry(self, operation: Callable[[], Any], name: str) -> Any:
         """Retry a transient segment request with a small linear backoff."""
@@ -590,6 +608,7 @@ class Downloader:
                             continue
                         handle.write(chunk)
                         downloaded += len(chunk)
+                        self._throttle(len(chunk))
                         if progress:
                             elapsed = max(time.monotonic() - begun, 0.001)
                             progress(downloaded, total, (downloaded - start) / elapsed)
@@ -745,6 +764,7 @@ class Downloader:
                         data = pending.pop(next_index)
                         handle.write(data)
                         counter[0] += len(data)
+                        self._throttle(len(data))
                         if progress:
                             elapsed = max(time.monotonic() - begun, 0.001)
                             progress(counter[0], None, counter[0] / elapsed)
@@ -782,6 +802,7 @@ class Downloader:
                             continue
                         handle.write(chunk)
                         counter[0] += len(chunk)
+                        self._throttle(len(chunk))
                         if progress:
                             elapsed = max(time.monotonic() - begun, 0.001)
                             progress(counter[0], None, counter[0] / elapsed)

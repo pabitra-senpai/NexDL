@@ -24,7 +24,7 @@ from .extractors import EXTRACTOR_LOAD_ERRORS, extract_info, list_extractors
 from .models import MediaInfo
 from .networking import HttpClient
 from .playlist import extract_playlist, is_playlist_url
-from .utils import format_bytes
+from .utils import format_bytes, parse_bytes
 from .version import __version__
 
 PRINT_FIELDS = (
@@ -146,6 +146,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--sleep-requests", type=float, default=0.0,
         help="seconds to wait before each HTTP request (default: 0)",
+    )
+    parser.add_argument(
+        "--limit-rate", default=None,
+        help="max download speed (e.g. 50K, 1M, 2G)",
     )
     parser.add_argument(
         "--api-key", default=None, help="override the YouTube InnerTube API key"
@@ -287,7 +291,8 @@ def _process(
             flush=True,
         )
 
-    downloader = Downloader(http=http, max_workers=args.jobs)
+    limit_rate = parse_bytes(args.limit_rate) if args.limit_rate else None
+    downloader = Downloader(http=http, max_workers=args.jobs, limit_rate=limit_rate)
     path = downloader.download(
         info,
         output=args.output,

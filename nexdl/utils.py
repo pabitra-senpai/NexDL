@@ -450,6 +450,28 @@ def format_bytes(num: int | None) -> str:
     return f"{value:.1f} PiB"
 
 
+_UNIT_MULTIPLIERS = {
+    "b": 1,
+    "k": 1024,
+    "m": 1024**2,
+    "g": 1024**3,
+    "t": 1024**4,
+}
+
+
+def parse_bytes(value: str) -> int | None:
+    """Parse a human-readable byte size like ``50K``, ``1.5M`` or ``2G``."""
+    if not value:
+        return None
+    text = value.strip()
+    match = re.match(r"^(\d+(?:\.\d+)?)\s*([bkmgt]?)$", text, re.I)
+    if not match:
+        return None
+    number = float(match.group(1))
+    unit = match.group(2).lower()
+    return int(number * _UNIT_MULTIPLIERS[unit])
+
+
 def format_template(
     template: str, info: Any, ext: str, autonumber: int | None = None
 ) -> str:

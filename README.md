@@ -177,6 +177,7 @@ bridge. All `timestamp` values are Unix seconds.
 | `--cookies` | — | Netscape-format cookie file |
 | `--add-headers` | — | Extra `KEY:VALUE` header (repeatable) |
 | `--sleep-requests` | `0.0` | Seconds to wait before each HTTP request |
+| `--limit-rate` | — | Max download speed (e.g. `50K`, `1M`, `2G`) |
 | `--diagnostics` | off | Print retry/plugin diagnostics to stderr |
 | `--timeout` | `20.0` | Network timeout in seconds |
 | `--no-verify` | off | Disable TLS verification |
