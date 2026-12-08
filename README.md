@@ -79,6 +79,27 @@ Straight from source without installing:
 python3 -m nexdl --help
 ```
 
+### Config file
+
+NexDL reads an INI-style config file from `~/.config/nexdl/config.ini` (or the path
+passed with `--config`). Options in the file are used as defaults; CLI flags always
+take precedence.
+
+Example `~/.config/nexdl/config.ini`:
+
+```ini
+[download]
+format = best[height<=720]
+output = Downloads/%(title)s-%(id)s.%(ext)s
+limit-rate = 1M
+sleep-requests = 0.5
+quiet = false
+
+[extract]
+client = android
+po-token = <your-po-token>
+```
+
 No third-party Python dependencies. `ffmpeg` is optional for progressive
 downloads, but required when audio and video arrive as separate streams. HLS and
 DASH manifests are downloaded segment by segment in pure Python — including HLS
@@ -185,6 +206,7 @@ bridge. All `timestamp` values are Unix seconds.
 | `--audio-format` | `mp3` | Audio format for `--extract-audio` |
 | `--embed-subs` | off | Embed subtitles into the video with ffmpeg |
 | `--split-chapters` | off | Split video into separate files by chapters |
+| `--config` | — | Path to config file (default: `~/.config/nexdl/config.ini`) |
 | `--diagnostics` | off | Print retry/plugin diagnostics to stderr |
 | `--timeout` | `20.0` | Network timeout in seconds |
 | `--no-verify` | off | Disable TLS verification |

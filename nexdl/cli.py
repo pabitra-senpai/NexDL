@@ -214,6 +214,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="print retry/plugin diagnostics to stderr at the end",
     )
     parser.add_argument("--version", action="version", version=f"nexdl {__version__}")
+    parser.add_argument(
+        "--config", default=None,
+        help="path to config file (default: ~/.config/nexdl/config.ini)",
+    )
     return parser
 
 
@@ -401,6 +405,56 @@ def _parse_playlist_items(items: str | None) -> set[int] | None:
     return wanted
 
 
+_CONFIG_DEFAULTS = {
+    "format": "best",
+    "output": "%(title)s-%(id)s.%(ext)s",
+    "client": "android",
+    "limit-rate": None,
+    "sleep-requests": "0.0",
+    "timeout": "20.0",
+    "no-verify": "false",
+    "quiet": "false",
+    "no-merge": "false",
+    "overwrite": "false",
+    "write-subs": "false",
+    "embed-subs": "false",
+    "extract-audio": "false",
+    "audio-format": "mp3",
+    "split-chapters": "false",
+    "match-title": None,
+    "reject-title": None,
+    "playlist-items": None,
+    "fragment-retries": "2",
+    "sub-langs": None,
+    "sub-format": "vtt",
+    "proxy": None,
+    "cookies": None,
+    "user-agent": None,
+    "referer": None,
+    "allow-hosts": None,
+    "api-key": None,
+    "po-token": None,
+    "visitor-data": None,
+}
+
+
+def _load_config(path: str | None) -> dict[str, str]:
+    """Load key=value options from an INI-style config file."""
+    import configparser
+
+    if not path:
+        path = os.path.expanduser("~/.config/nexdl/config.ini")
+    if not os.path.exists(path):
+        return {}
+    parser = configparser.ConfigParser()
+    parser.read(path)
+    config: dict[str, str] = {}
+    for section in parser.sections():
+        for key, value in parser.items(section):
+            config[key] = value
+    return config
+
+
 def _run_url(
     url: str,
     args: argparse.Namespace,
@@ -456,6 +510,32 @@ def _run_url(
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    # Apply config file values only for options not explicitly set on CLI.
+    config = _load_config(args.config)
+    if config:
+        defaults = build_parser().parse_args([])
+        for key, value in config.items():
+            if value is None or value == "":
+                continue
+            attr = key.replace("-", "_")
+            current = getattr(args, attr, None)
+            default = getattr(defaults, attr, None)
+            # Only override when the CLI value equals the argparse default.
+            if current == default:
+                if isinstance(default, bool):
+                    setattr(args, attr, value.lower() in {"true", "1", "yes", "on"})
+                elif isinstance(default, int):
+                    try:
+                        setattr(args, attr, int(value))
+                    except ValueError:
+                        pass
+                elif isinstance(default, float):
+                    try:
+                        setattr(args, attr, float(value))
+                    except ValueError:
+                        pass
+                else:
+                    setattr(args, attr, value)
     if args.list_extractors:
         print(", ".join(list_extractors()))
         return 0
