@@ -181,6 +181,8 @@ bridge. All `timestamp` values are Unix seconds.
 | `--match-title` | — | Only download if title matches this regex |
 | `--reject-title` | — | Skip download if title matches this regex |
 | `--fragment-retries` | `2` | HLS/DASH segment retries |
+| `--extract-audio` | off | Extract audio only with ffmpeg |
+| `--audio-format` | `mp3` | Audio format for `--extract-audio` |
 | `--diagnostics` | off | Print retry/plugin diagnostics to stderr |
 | `--timeout` | `20.0` | Network timeout in seconds |
 | `--no-verify` | off | Disable TLS verification |

@@ -165,6 +165,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="number of retries for HLS/DASH segments (default: 2)",
     )
     parser.add_argument(
+        "--extract-audio", action="store_true", help="extract audio only with ffmpeg"
+    )
+    parser.add_argument(
+        "--audio-format", default="mp3", help="audio format for --extract-audio (default: mp3)"
+    )
+    parser.add_argument(
         "--api-key", default=None, help="override the YouTube InnerTube API key"
     )
     parser.add_argument(
@@ -335,6 +341,8 @@ def _process(
         add_metadata=args.add_metadata,
         embed_thumbnail=args.embed_thumbnail,
         convert_format=args.convert_format,
+        extract_audio=args.extract_audio,
+        audio_format=args.audio_format,
     )
     if archive is not None:
         archive.add(info.id)

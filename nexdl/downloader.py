@@ -263,6 +263,8 @@ class Downloader:
         add_metadata: bool = False,
         embed_thumbnail: bool = False,
         convert_format: str | None = None,
+        extract_audio: bool = False,
+        audio_format: str = "mp3",
     ) -> str:
         formats = select_formats(info, format_spec)
         if len(formats) == 1:
@@ -283,6 +285,8 @@ class Downloader:
             path = self._postprocess(
                 info, path, add_metadata, embed_thumbnail, convert_format
             )
+        if extract_audio:
+            path = self._extract_audio(path, audio_format)
         self.last_subtitles = []
         if subtitles and info.subtitles:
             self.last_subtitles = self._save_subtitles(info, path, sub_langs, sub_format)
@@ -480,6 +484,32 @@ class Downloader:
                 os.remove(current)
             current = target
         return current
+
+    def _extract_audio(self, path: str, audio_format: str) -> str:
+        """Extract the audio stream from ``path`` using ffmpeg."""
+        if not self.ffmpeg or not shutil.which(self.ffmpeg):
+            raise MergeError("ffmpeg is required for --extract-audio")
+        base, _, _ = path.rpartition(".")
+        target = (base or path) + "." + audio_format.lstrip(".")
+        if target == path:
+            return path
+        command = [
+            self.ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+            "-i", path, "-vn", "-acodec", "copy", target,
+        ]
+        result = subprocess.run(command, capture_output=True, text=True)
+        if result.returncode != 0 or not os.path.exists(target):
+            # Fallback: re-encode if stream copy is not supported
+            command = [
+                self.ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+                "-i", path, "-vn", target,
+            ]
+            result = subprocess.run(command, capture_output=True, text=True)
+            if result.returncode != 0 or not os.path.exists(target):
+                raise MergeError(f"ffmpeg audio extraction failed: {result.stderr.strip()}")
+        if os.path.exists(path) and path != target:
+            os.remove(path)
+        return target
 
     # ---- internals -----------------------------------------------------
     def _merge_download(
