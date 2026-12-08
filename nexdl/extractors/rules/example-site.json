@@ -1,0 +1,44 @@
+{
+  "_comment": "Copy this file and rename it (without leading underscore) to add a new site. Edit url_pattern, endpoints, fields and formats to match the target site's public API.",
+  "name": "example-site",
+  "description": "Example declarative rule for a generic video site",
+  "url_pattern": "(?ix)^https?://(?:www\\.)?example-site\\.com/watch\\?v=(?P<id>[\\w-]+)",
+  "endpoints": [
+    {
+      "method": "GET",
+      "url": "https://api.example-site.com/video/{id}",
+      "headers": {"Referer": "https://example-site.com/"}
+    }
+  ],
+  "fields": {
+    "title": ["data.title", "title"],
+    "duration": ["data.duration", "data.lengthSeconds"],
+    "thumbnail": ["data.thumbnail", "data.poster"],
+    "description": "data.description",
+    "uploader": "data.author.name",
+    "id": "data.id"
+  },
+  "formats": [
+    {
+      "source": "data.formats.*",
+      "url": ["url", "src"],
+      "format_id": "id",
+      "ext": "ext",
+      "width": "width",
+      "height": "height",
+      "tbr": "bitrate",
+      "fps": "fps",
+      "vcodec": "vcodec",
+      "acodec": "acodec",
+      "protocol": "protocol",
+      "http_headers": {"Referer": "https://example-site.com/"}
+    }
+  ],
+  "subtitles": {
+    "source": "data.captions.*",
+    "url": "url",
+    "lang": ["language", "lang"],
+    "name": "label",
+    "ext": "ext"
+  }
+}
