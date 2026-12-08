@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -152,6 +153,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="max download speed (e.g. 50K, 1M, 2G)",
     )
     parser.add_argument(
+        "--match-title", default=None,
+        help="only download if title matches this regex",
+    )
+    parser.add_argument(
+        "--reject-title", default=None,
+        help="skip download if title matches this regex",
+    )
+    parser.add_argument(
         "--api-key", default=None, help="override the YouTube InnerTube API key"
     )
     parser.add_argument(
@@ -254,6 +263,13 @@ def _process(
     info = extract_info(url, http=http, **opts)
     if playlist_id:
         info.playlist_id = playlist_id
+
+    if args.match_title:
+        if not re.search(args.match_title, info.title or "", re.I):
+            return 0
+    if args.reject_title:
+        if re.search(args.reject_title, info.title or "", re.I):
+            return 0
 
     if args.print_field:
         value = _field_value(info, args.print_field, args.format)
