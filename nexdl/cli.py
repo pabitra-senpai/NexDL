@@ -310,9 +310,13 @@ def _process(
         if quiet_progress:
             return
         percent = f"{downloaded / total * 100:5.1f}%" if total else "  --  "
+        eta = ""
+        if total and speed > 0:
+            seconds = (total - downloaded) / speed
+            eta = f" ETA {int(seconds // 60)}:{int(seconds % 60):02d}"
         print(
             f"\r{percent} {format_bytes(downloaded)}/{format_bytes(total)} "
-            f"@ {format_bytes(int(speed))}/s",
+            f"@ {format_bytes(int(speed))}/s{eta}",
             end="",
             flush=True,
         )
