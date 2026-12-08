@@ -165,6 +165,7 @@ bridge. All `timestamp` values are Unix seconds.
 | `--flat-playlist` | off | List playlist entries instead of downloading |
 | `--playlist-end` | — | Download at most N playlist entries |
 | `--playlist-start` | `1` | First playlist entry to process |
+| `--playlist-items` | — | Specific items to download (e.g. `1,3,5-7`) |
 | `--playlist-reverse` | off | Reverse playlist order |
 | `--download-archive` | — | Skip ids already listed in this file |
 | `--no-playlist` | off | Ignore a playlist id in a watch URL |

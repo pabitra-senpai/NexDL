@@ -164,6 +164,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--playlist-start", type=int, default=1, help="first playlist entry (default: 1)"
     )
     parser.add_argument(
+        "--playlist-items",
+        default=None,
+        help="playlist items to download (e.g. 1,3,5-7)",
+    )
+    parser.add_argument(
         "--playlist-reverse", action="store_true", help="reverse playlist order"
     )
     parser.add_argument(
@@ -317,6 +322,35 @@ def _process(
     return 0
 
 
+def _parse_playlist_items(items: str | None) -> set[int] | None:
+    """Parse a ``1,3,5-7`` style string into a set of 1-based indices."""
+    if not items:
+        return None
+    wanted: set[int] = set()
+    for part in items.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if "-" in part:
+            start_s, end_s = part.split("-", 1)
+            try:
+                start = int(start_s)
+                end = int(end_s)
+            except ValueError:
+                continue
+            if start <= 0 or end <= 0 or end < start:
+                continue
+            wanted.update(range(start, end + 1))
+        else:
+            try:
+                num = int(part)
+            except ValueError:
+                continue
+            if num > 0:
+                wanted.add(num)
+    return wanted
+
+
 def _run_url(
     url: str,
     args: argparse.Namespace,
@@ -335,6 +369,12 @@ def _run_url(
     entries = playlist.entries[max(0, args.playlist_start - 1) :]
     if args.playlist_reverse:
         entries = list(reversed(entries))
+
+    wanted = _parse_playlist_items(args.playlist_items)
+    if wanted is not None:
+        entries = [
+            entry for index, entry in enumerate(entries, 1) if index in wanted
+        ]
     if args.flat_playlist:
         if args.dump_json:
             payload = playlist.to_dict()
