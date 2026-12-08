@@ -27,7 +27,18 @@ from .playlist import extract_playlist, is_playlist_url
 from .utils import format_bytes
 from .version import __version__
 
-PRINT_FIELDS = ("title", "id", "ext", "extractor", "url")
+PRINT_FIELDS = (
+    "title",
+    "id",
+    "ext",
+    "extractor",
+    "url",
+    "duration",
+    "uploader",
+    "thumbnail",
+    "timestamp",
+    "webpage_url",
+)
 
 
 def build_parser() -> argparse.ArgumentParser:

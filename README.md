@@ -144,7 +144,7 @@ bridge. All `timestamp` values are Unix seconds.
 | `--list-formats` | off | Print formats and exit |
 | `--dump-json` | off | Print `to_dict()` as JSON and exit |
 | `--info` | off | Print a short summary and exit |
-| `--print` | — | Print one field (`title`, `id`, `ext`, `extractor`, `url`) and exit |
+| `--print` | — | Print one field (`title`, `id`, `ext`, `extractor`, `url`, `duration`, `uploader`, `thumbnail`, `timestamp`, `webpage_url`) and exit |
 | `-a`, `--batch-file` | — | Read URLs from a file (one per line, `#` comments allowed) |
 | `--jobs` | `1` | Parallel HLS/DASH segment downloads |
 | `--no-merge` | off | Do not merge separate audio/video |
