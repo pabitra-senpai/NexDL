@@ -504,6 +504,10 @@ def format_template(
     directory = os.path.dirname(result)
     basename = sanitize_filename(os.path.basename(result), max_len=200)
     if directory:
+        # Sanitize each directory component so template fields like
+        # %(title)s in a path do not create illegal directory names.
+        parts = [sanitize_filename(part, max_len=200) for part in directory.split(os.sep)]
+        directory = os.sep.join(parts)
         os.makedirs(directory, exist_ok=True)
         return os.path.join(directory, basename)
     return basename
