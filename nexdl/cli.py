@@ -161,6 +161,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="skip download if title matches this regex",
     )
     parser.add_argument(
+        "--fragment-retries", type=int, default=2,
+        help="number of retries for HLS/DASH segments (default: 2)",
+    )
+    parser.add_argument(
         "--api-key", default=None, help="override the YouTube InnerTube API key"
     )
     parser.add_argument(
@@ -308,7 +312,12 @@ def _process(
         )
 
     limit_rate = parse_bytes(args.limit_rate) if args.limit_rate else None
-    downloader = Downloader(http=http, max_workers=args.jobs, limit_rate=limit_rate)
+    downloader = Downloader(
+        http=http,
+        max_workers=args.jobs,
+        limit_rate=limit_rate,
+        segment_retries=args.fragment_retries,
+    )
     path = downloader.download(
         info,
         output=args.output,

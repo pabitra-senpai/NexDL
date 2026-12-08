@@ -180,6 +180,7 @@ bridge. All `timestamp` values are Unix seconds.
 | `--limit-rate` | — | Max download speed (e.g. `50K`, `1M`, `2G`) |
 | `--match-title` | — | Only download if title matches this regex |
 | `--reject-title` | — | Skip download if title matches this regex |
+| `--fragment-retries` | `2` | HLS/DASH segment retries |
 | `--diagnostics` | off | Print retry/plugin diagnostics to stderr |
 | `--timeout` | `20.0` | Network timeout in seconds |
 | `--no-verify` | off | Disable TLS verification |
