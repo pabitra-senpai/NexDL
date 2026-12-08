@@ -266,6 +266,7 @@ class Downloader:
         extract_audio: bool = False,
         audio_format: str = "mp3",
         embed_subs: bool = False,
+        split_chapters: bool = False,
     ) -> str:
         formats = select_formats(info, format_spec)
         if len(formats) == 1:
@@ -290,6 +291,8 @@ class Downloader:
             path = self._extract_audio(path, audio_format)
         if embed_subs:
             path = self._embed_subtitles(info, path)
+        if split_chapters:
+            path = self._split_chapters(info, path)
         self.last_subtitles = []
         if subtitles and info.subtitles:
             self.last_subtitles = self._save_subtitles(info, path, sub_langs, sub_format)
@@ -565,6 +568,41 @@ class Downloader:
                     os.remove(sub_path)
                 except OSError:
                     pass
+
+    def _split_chapters(self, info: MediaInfo, path: str) -> str:
+        """Split the downloaded video into separate files by chapter."""
+        if not self.ffmpeg or not shutil.which(self.ffmpeg):
+            raise MergeError("ffmpeg is required for --split-chapters")
+        if not info.chapters:
+            return path
+        import tempfile
+
+        base, _, _ = path.rpartition(".")
+        directory = os.path.dirname(path) or "."
+        results: list[str] = []
+        try:
+            for index, chapter in enumerate(info.chapters, 1):
+                start = int(chapter.get("start_time") or 0)
+                end = chapter.get("end_time")
+                title = str(chapter.get("title") or f"chapter-{index}")
+                safe_title = sanitize_filename(title, 80) or f"chapter-{index}"
+                target = os.path.join(directory, f"{base}.{safe_title}.mp4")
+                command = [
+                    self.ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+                    "-i", path, "-ss", str(start),
+                ]
+                if end is not None:
+                    command.extend(["-to", str(int(end))])
+                command.extend(["-c", "copy", target])
+                result = subprocess.run(command, capture_output=True, text=True)
+                if result.returncode != 0 or not os.path.exists(target):
+                    raise MergeError(f"ffmpeg chapter split failed: {result.stderr.strip()}")
+                results.append(target)
+            if results and os.path.exists(path):
+                os.remove(path)
+            return results[0] if results else path
+        finally:
+            pass
 
     # ---- internals -----------------------------------------------------
     def _merge_download(

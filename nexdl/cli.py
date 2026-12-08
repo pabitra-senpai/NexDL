@@ -174,6 +174,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--embed-subs", action="store_true", help="embed subtitles into the video with ffmpeg"
     )
     parser.add_argument(
+        "--split-chapters", action="store_true", help="split video into separate files by chapters"
+    )
+    parser.add_argument(
         "--api-key", default=None, help="override the YouTube InnerTube API key"
     )
     parser.add_argument(
@@ -351,6 +354,7 @@ def _process(
         extract_audio=args.extract_audio,
         audio_format=args.audio_format,
         embed_subs=args.embed_subs,
+        split_chapters=args.split_chapters,
     )
     if archive is not None:
         archive.add(info.id)

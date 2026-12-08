@@ -184,6 +184,7 @@ bridge. All `timestamp` values are Unix seconds.
 | `--extract-audio` | off | Extract audio only with ffmpeg |
 | `--audio-format` | `mp3` | Audio format for `--extract-audio` |
 | `--embed-subs` | off | Embed subtitles into the video with ffmpeg |
+| `--split-chapters` | off | Split video into separate files by chapters |
 | `--diagnostics` | off | Print retry/plugin diagnostics to stderr |
 | `--timeout` | `20.0` | Network timeout in seconds |
 | `--no-verify` | off | Disable TLS verification |
