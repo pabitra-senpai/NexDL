@@ -115,6 +115,7 @@ class MediaInfo:
             "subtitles": deepcopy(self.subtitles),
             "playlist_id": self.playlist_id,
             "autonumber": self.autonumber,
+            "chapters": deepcopy(self.chapters),
             "formats": [asdict(f) for f in self.formats],
         }
 
