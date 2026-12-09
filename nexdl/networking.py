@@ -154,7 +154,11 @@ class _ReusableStream:
             self._release()
 
 
-_thread_connections = threading.local()
+class _ThreadLocal(threading.local):
+    cache: dict[tuple[Any, ...], http.client.HTTPConnection]
+
+
+_thread_connections = _ThreadLocal()
 
 
 @dataclass
@@ -308,7 +312,7 @@ class HttpClient:
                     req, timeout=effective_timeout, context=self._ssl_context
                 )
             except urllib.error.HTTPError as exc:
-                headers = exc.headers or {}
+                headers: Any = exc.headers or {}
                 server = str(headers.get("Server", "")).lower()
                 if (
                     exc.code in (403, 503)

@@ -58,10 +58,10 @@ def _make_sbox() -> bytes:
 
 _SBOX = _make_sbox()
 assert len(_SBOX) == 256 and _SBOX[0] == 0x63 and _SBOX[255] == 0x16
-_INV_SBOX = bytearray(256)
+_INV_SBOX_BYTES = bytearray(256)
 for _i, _v in enumerate(_SBOX):
-    _INV_SBOX[_v] = _i
-_INV_SBOX = bytes(_INV_SBOX)
+    _INV_SBOX_BYTES[_v] = _i
+_INV_SBOX: bytes = bytes(_INV_SBOX_BYTES)
 
 
 def _gmul(a: int, b: int) -> int:
@@ -377,6 +377,8 @@ def _chrome_key(browser: str, key_override: Any = None) -> bytes | None:
             pass
         return None
     if system == "win32":
+        if sys.platform != "win32":  # noqa: SIM102 - guard ctypes.windll for mypy
+            return None
         try:
             import ctypes
             from ctypes import wintypes
@@ -400,7 +402,7 @@ def _chrome_key(browser: str, key_override: Any = None) -> bytes | None:
             blob = base64.b64decode(encrypted)
             if blob.startswith(b"DPAPI"):
                 blob = blob[5:]
-            crypt32 = ctypes.windll.crypt32
+            crypt32 = getattr(ctypes, "windll").crypt32
             crypt32.CryptUnprotectData.argtypes = [
                 ctypes.POINTER(DataBlob), ctypes.c_void_p, ctypes.c_void_p,
                 ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(DataBlob),

@@ -25,6 +25,8 @@
   default; optional `--allowed-hosts` restricts which hosts may be fetched.
 
 ### Fixed
+- Type annotations tightened across cookie/browser/generic/CLI code; mypy is
+  now a blocking CI check.
 - Downloader no longer swallows unrelated programming errors with broad
   `except Exception` blocks; unavoidable callback failures are logged.
 - Unknown iframes now run the full detector chain: obfuscated JS decoding

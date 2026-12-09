@@ -364,13 +364,13 @@ class GenericIE(InfoExtractor):
         # ---- 14. Auto re-extract known embeds ----------------------------
         if known_embeds and opts.get("follow_embeds", True):
             try:
-                from . import extract_info as _extract_info  # local: avoid cycle
+                from . import extract_info as _embedded_extractor  # local: avoid cycle
             except ImportError:  # pragma: no cover
-                _extract_info = None
-            if _extract_info is not None:
+                _embedded_extractor = None
+            if _embedded_extractor is not None:
                 for embed in known_embeds:
                     try:
-                        embedded = _extract_info(embed, http=self.http, **opts)
+                        embedded = _embedded_extractor(embed, http=self.http, **opts)
                         for fmt in embedded.formats:
                             if fmt.url not in seen:
                                 seen.add(fmt.url)

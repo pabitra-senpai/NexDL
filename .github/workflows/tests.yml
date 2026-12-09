@@ -41,8 +41,6 @@ jobs:
       - name: Ruff
         run: python -m ruff check nexdl tests
       - name: Mypy
-        continue-on-error: true
         run: python -m mypy nexdl --ignore-missing-imports
       - name: Mypy (strict core)
-        continue-on-error: true
         run: python -m mypy --strict nexdl/models.py nexdl/networking.py --ignore-missing-imports

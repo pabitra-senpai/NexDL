@@ -582,16 +582,16 @@ def _run_url(
 
     if is_search_url(url):
         engine, _, _ = parse_search(url)
-        result = search(url, http=http, **opts)
+        search_result = search(url, http=http, **opts)
         if args.flat_playlist:
             if args.dump_json:
-                print(json.dumps(result.to_dict(), indent=2, ensure_ascii=False))
+                print(json.dumps(search_result.to_dict(), indent=2, ensure_ascii=False))
             else:
-                for entry in result.entries:
+                for entry in search_result.entries:
                     print(f"{entry['id']}\t{entry['title']}\t{entry['url']}")
             return 0
         status = 0
-        for number, entry in enumerate(result.entries, 1):
+        for number, entry in enumerate(search_result.entries, 1):
             if archive is not None and archive.has(entry["id"]):
                 continue
             outcome = _process(
@@ -631,7 +631,7 @@ def _run_url(
     for number, entry in enumerate(entries, 1):
         if archive is not None and archive.has(entry["id"]):
             continue
-        result = _process(
+        outcome = _process(
             entry["url"],
             args,
             http,
@@ -641,8 +641,8 @@ def _run_url(
             playlist_id=playlist.id,
             autonumber=number,
         )
-        if result and not status:
-            status = result
+        if outcome and not status:
+            status = outcome
     return status
 
 
@@ -711,7 +711,7 @@ def main(argv: list[str] | None = None) -> int:
         def build_http() -> HttpClient:
             # Each worker gets its own client and cookie jar, so parallel
             # batches never share a mutable urllib cookie processor.
-            jar = None
+            jar: _cookiejar.CookieJar | None = None
             cookie_notes: list[str] = []
             if args.cookies:
                 jar = _cookiejar.MozillaCookieJar(args.cookies)
@@ -764,7 +764,7 @@ def main(argv: list[str] | None = None) -> int:
                     jar.set_cookie(cookie)
                 # Rebuild the opener now that cookies exist.
                 if jar is not None:
-                    handlers = [urllib.request.HTTPCookieProcessor(jar)]
+                    handlers: list[Any] = [urllib.request.HTTPCookieProcessor(jar)]
                     if proxies:
                         handlers.append(urllib.request.ProxyHandler(proxies))
                     handlers.append(
