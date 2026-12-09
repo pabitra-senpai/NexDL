@@ -29,7 +29,7 @@
 
 | Badge | Meaning | Source of truth |
 |---|---|---|
-| `v0.3.0` / `pyversions` / `downloads` (dynamic) | Package metadata from PyPI | [PyPI](https://pypi.org/project/nexdl/) |
+| `version` / `pyversions` / `downloads` (dynamic) | Package metadata from PyPI | [PyPI](https://pypi.org/project/nexdl/) |
 | `docs` | MkDocs API reference | [Docs site](https://pabitra-senpai.github.io/NexDL/) · [`mkdocs.yml`](mkdocs.yml) |
 | `license GPL-3.0-or-later` | Copyleft license; embedding in another project has obligations | [`LICENSE`](LICENSE) |
 | `runtime deps 0` | Only the Python standard library is imported at runtime | [`pyproject.toml`](pyproject.toml) |
@@ -82,8 +82,11 @@
   **AES-128 HLS** is decrypted automatically with a built-in pure-Python CBC
   implementation; keys are fetched from the playlist URI (none bundled).
   SAMPLE-AES/DRM is reported clearly and never bypassed.
-- **No bundled secrets** — no private API keys, signing secrets or token
-  generators are shipped.
+- **No bundled private secrets** — no private API keys, signing secrets or
+  token generators are shipped. The one built-in key is YouTube's public
+  web-client API key (`_FALLBACK_KEY`), which is embedded in YouTube's own
+  pages and is not a credential; the extractor prefers the key read from the
+  live page and accepts `--api-key` overrides.
 
 No third-party Python dependencies. `ffmpeg` is optional for progressive
 downloads, but required when audio and video arrive as separate streams. HLS and

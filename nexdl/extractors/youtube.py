@@ -16,6 +16,9 @@ from ..utils import codecs_from_mime, int_or_none, parse_iso_timestamp, str_or_n
 from .common import InfoExtractor
 
 _API = "https://www.youtube.com/youtubei/v1/player"
+# YouTube's *public* web-client API key, identical to the INNERTUBE_API_KEY
+# value served in YouTube's own HTML. It is not a private credential; the
+# extractor prefers the key read from the page (or --api-key) at runtime.
 _FALLBACK_KEY = "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8"
 _CLIENTS: dict[str, dict[str, Any]] = {
     "android": {

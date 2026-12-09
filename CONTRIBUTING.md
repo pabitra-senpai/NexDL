@@ -27,9 +27,9 @@ python3 -m pip wheel . --no-deps
 NEXDL_LIVE_TESTS=1 python3 -m unittest tests.test_live_smoke -v
 ```
 
-CI runs the offline suite on Python 3.10–3.14. Ruff is configured for real bug
-classes only (`E9`, `F63`, `F7`, `F82`); MyPy runs as an advisory step. Do not
-claim a check passed unless you ran it locally.
+CI runs the offline suite on Python 3.10–3.13. Ruff checks `E`, `F`, `B`, `UP`,
+`SIM` and `I` (with documented ignores in `pyproject.toml`); MyPy is a blocking
+step. Do not claim a check passed unless you ran it locally.
 
 ## Style
 
