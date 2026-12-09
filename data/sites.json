@@ -20,18 +20,12 @@
     {"name": "generic", "hosts": ["any"], "method": "JSON-LD / og:video / <video> / direct media regex"}
   ],
   "observed_but_not_implemented": [
-    "animeflv.net", "ok.ru", "kwai.com", "snackvideo.com",
-    "spotify.com", "deezer.com", "tidal.com", "shazam.com",
-    "pornhub.com", "xvideos.com", "xnxx.com", "xhamster.com", "redtube.com",
-    "palcomp3.com", "mixdrop.ps", "egybest.com", "wecima.tv", "egybest.la"
+    "ok.ru", "kwai.com", "snackvideo.com", "animeflv.net",
+    "spotify.com", "deezer.com", "tidal.com", "shazam.com"
   ],
   "other_known_sites": [
-    "YouTube", "Vimeo", "Instagram", "Dailymotion", "facebook", "Twitter", "Odnoklassniki",
-    "FunnyMP4", "Wapking", "Metacafe", "Pagal Worlds", "Freshmaza", "Yum Video", "Vuclip",
-    "DailyTube", "LiveLeak", "Funny or Die", "Youku", "VEVO", "Metatube", "Vine", "iQiyi",
-    "Tudou", "Sapo", "Hotsouth", "Mirchifun", "ICC Cricket", "Vid.me", "ANIME FLV", "Mp4Mania",
-    "Anghami", "Elanimeonline", "Animalog", "AnimeQ", "Mthai", "Fresh Videoz", "AnimeYT",
-    "Bola", "OK", "atozmp3", "Djpunjab", "tubetamil", "filmywap", "videoming", "Kupee",
-    "Kill Virus", "Descuento"
+    "YouTube", "Vimeo", "Instagram", "Dailymotion", "Facebook", "Twitter/X",
+    "TikTok", "SoundCloud", "Twitch", "Reddit", "Bluesky", "Bilibili",
+    "Odnoklassniki", "Youku", "iQiyi", "ANIME FLV"
   ]
 }
