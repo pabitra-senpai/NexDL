@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import unittest
 from typing import Any
 from unittest.mock import patch
@@ -99,7 +100,10 @@ class SearchTests(unittest.TestCase):
 
     def test_cli_flat_search(self) -> None:
         printed: list[str] = []
-        with patch("nexdl.search.search") as mocked:
+        # nexdl.search is exported as a function in nexdl/__init__, so patch
+        # the module object directly instead of the dotted package path.
+        module = importlib.import_module("nexdl.search")
+        with patch.object(module, "search") as mocked:
             mocked.return_value = type(
                 "Result", (), {
                     "entries": [
