@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 — 2026-12-09
 
 ### Added
 - Hardened generic media detection: obfuscated JS decoding (eval packers,
@@ -49,7 +49,7 @@
 - CI matrix limited to Python 3.10–3.13; Python 3.10 test-patch compatibility.
 - Underscore prefix on the example declarative rule so it is ignored by loader.
 
-## Unreleased
+## Earlier additions (pre-release)
 
 ### Added
 - Post-processing: `--add-metadata` (title/artist/chapters via ffmetadata),

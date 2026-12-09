@@ -3,6 +3,18 @@
 The full history lives in the repository's
 [CHANGELOG.md](https://github.com/pabitra-senpai/NexDL/blob/main/CHANGELOG.md).
 
+## 0.4.0
+
+Hardened release:
+
+- Deep generic detection (obfuscated JS, API endpoints, JSON blobs, unknown
+  iframes, auto embed re-extraction, Referer/Origin, validation/scoring).
+- Default AES-128-CBC HLS decryption; clear DRM/bot-protection errors.
+- CLI `--detect`, `--validate`, `--no-follow-embeds`, `--cookie-string`,
+  `--browser-detect`, `--update-rules`, `--rules-url`.
+- HLS variant selection by format id/height/bitrate; YouTube Mix support.
+- 16 new offline tests (147 total).
+
 ## 0.3.1
 
 Patch release: README logo uses an absolute URL so it renders on PyPI.

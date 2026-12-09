@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nexdl"
-version = "0.3.1"
+version = "0.4.0"
 description = "NexDL — clean-room, pluggable video metadata extractor and downloader library"
 readme = "README.md"
 requires-python = ">=3.10"
