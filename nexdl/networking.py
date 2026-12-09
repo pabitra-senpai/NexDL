@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import gzip
 import http.cookiejar
+import ipaddress
 import json
+import socket
 import ssl
 import time
 import urllib.error
@@ -15,6 +17,38 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Iterator
 
 from .exceptions import NetworkError
+
+# Address ranges that must not be reachable through a network-facing API.
+_PRIVATE_NETWORKS = tuple(
+    ipaddress.ip_network(value)
+    for value in (
+        "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8",
+        "169.254.0.0/16", "172.16.0.0/12", "192.0.0.0/24", "192.168.0.0/16",
+        "198.18.0.0/15", "::/128", "::1/128", "fc00::/7", "fe80::/10",
+    )
+)
+
+
+def is_private_target(url: str) -> bool:
+    """True when a URL points at a loopback/private/link-local IP address."""
+    host = urllib.parse.urlsplit(url).hostname
+    if not host:
+        return False
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except (socket.gaierror, UnicodeError):
+        return False  # DNS errors are reported by the request itself.
+    for info in infos:
+        try:
+            address = ipaddress.ip_address(info[4][0])
+        except ValueError:
+            continue
+        if address.version == 6 and address.ipv4_mapped is not None:
+            address = address.ipv4_mapped
+        if any(address in network for network in _PRIVATE_NETWORKS):
+            return True
+    return False
+
 
 DEFAULT_HEADERS = {
     "User-Agent": (
@@ -85,6 +119,7 @@ class HttpClient:
     cookiejar: http.cookiejar.CookieJar | None = None
     proxies: dict[str, str] | None = None
     allowed_hosts: list[str] | None = None
+    block_private: bool = False
     _ssl_context: Any = field(default=None, repr=False, compare=False)
     _opener: Any = field(default=None, repr=False, compare=False)
 
@@ -125,14 +160,17 @@ class HttpClient:
             return raw
         return raw
 
-    def _check_allowed(self, url: str) -> None:
-        """Re-check the host after redirects (SSRF guard for host apps)."""
+    def _check_allowed(self, url: str, *, initial: bool = False) -> None:
+        """Enforce the host allowlist and block private targets (SSRF guard)."""
+        if self.block_private and is_private_target(url):
+            raise NetworkError(f"Private or loopback target blocked: {url}")
         if not self.allowed_hosts:
             return
         hostname = (urllib.parse.urlsplit(url).hostname or "").lower()
         allowed = [str(host).strip().lower().lstrip(".") for host in self.allowed_hosts]
         if not any(hostname == host or hostname.endswith("." + host) for host in allowed):
-            raise NetworkError(f"Host not allowed after redirect: {hostname or url}")
+            phase = "request" if initial else "redirect"
+            raise NetworkError(f"Host not allowed after {phase}: {hostname or url}")
 
     def _log(self, message: str) -> None:
         if self.diagnostics is not None and len(self.diagnostics) < 200:
@@ -161,6 +199,7 @@ class HttpClient:
         timeout: float | None = None,
     ) -> Any:
         """urlopen with the same retry policy for requests and streams."""
+        self._check_allowed(req.full_url, initial=True)
         last_error: Exception | None = None
         effective_timeout = timeout or self.timeout
         for attempt in range(self.retries + 1):

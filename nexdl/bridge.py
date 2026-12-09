@@ -91,6 +91,7 @@ class BridgeServer:
         verbose: bool = False,
         download_dir: str | None = None,
         cors_origins: list[str] | None = None,
+        allowed_hosts: list[str] | None = None,
     ) -> None:
         self.host = host
         self.port = port
@@ -99,6 +100,7 @@ class BridgeServer:
         self.cors_origins = [
             origin.rstrip("/") for origin in (cors_origins or []) if origin
         ]
+        self.allowed_hosts = list(allowed_hosts or [])
         # Remote callers may only write below this directory.
         self.download_dir = os.path.realpath(download_dir or os.getcwd())
         self.jobs: dict[str, Job] = {}
@@ -109,23 +111,30 @@ class BridgeServer:
         self.extract = extract_info
         self.downloader_factory = Downloader
 
-    @staticmethod
-    def _http_from_opts(opts: dict[str, Any]) -> tuple[HttpClient | None, dict[str, Any]]:
-        """Consume browser-cookie opts and build a fresh HttpClient."""
+    def _http_from_opts(self, opts: dict[str, Any]) -> tuple[HttpClient, dict[str, Any]]:
+        """Build a guarded HttpClient, consuming bridge-only cookie opts."""
         remaining = dict(opts)
         browser = remaining.pop("cookies_from_browser", None)
-        if not browser:
-            return None, remaining
         profile = remaining.pop("browser_profile", None)
-        from .cookies import load_browser_cookies
-
-        jar = load_browser_cookies(str(browser), profile=profile)
         timeout = remaining.pop("timeout", None)
         hosts = remaining.pop("allowed_hosts", None)
+        # A server-level allowlist cannot be widened by a remote caller.
+        if self.allowed_hosts:
+            allowed: list[str] | None = self.allowed_hosts
+        elif isinstance(hosts, str):
+            allowed = hosts.split(",")
+        else:
+            allowed = hosts
+        jar = None
+        if browser:
+            from .cookies import load_browser_cookies
+
+            jar = load_browser_cookies(str(browser), profile=profile)
         return HttpClient(
             cookiejar=jar,
             timeout=float(timeout) if timeout else 20.0,
-            allowed_hosts=hosts.split(",") if isinstance(hosts, str) else hosts,
+            allowed_hosts=allowed,
+            block_private=True,
         ), remaining
 
     def _output_path(self, template: Any) -> str | None:
@@ -291,7 +300,7 @@ class BridgeServer:
                     return
                 try:
                     http, opts = outer._http_from_opts(opts)
-                    info = outer.extract(url, http=http, **opts) if http else outer.extract(url, **opts)
+                    info = outer.extract(url, http=http, **opts)
                     self._send_json(200, info.to_dict())
                 except NexDLError as exc:
                     self._send_json(400, {"error": str(exc), "type": type(exc).__name__})
@@ -311,7 +320,7 @@ class BridgeServer:
                     from .search import search
 
                     http, opts = outer._http_from_opts(opts)
-                    result = search(url, http=http, **opts) if http else search(url, **opts)
+                    result = search(url, http=http, **opts)
                     self._send_json(200, result.to_dict())
                 except NexDLError as exc:
                     self._send_json(400, {"error": str(exc), "type": type(exc).__name__})
@@ -396,7 +405,7 @@ class BridgeServer:
             with self.lock:
                 job.state = "running"
             http, opts = self._http_from_opts(opts)
-            info = self.extract(url, http=http, **opts) if http else self.extract(url, **opts)
+            info = self.extract(url, http=http, **opts)
 
             def progress(downloaded: int, total: int | None, speed: float) -> None:
                 with self.lock:
@@ -406,7 +415,7 @@ class BridgeServer:
                     job.speed = speed
 
             downloader = self.downloader_factory(
-                cancel_check=lambda: job.cancel.is_set()
+                http=http, cancel_check=lambda: job.cancel.is_set()
             )
             path = downloader.download(
                 info,
@@ -454,6 +463,7 @@ def serve(
     download_dir: str | None = None,
     no_auth: bool = False,
     cors_origins: list[str] | None = None,
+    allowed_hosts: list[str] | None = None,
 ) -> int:
     """Run the bridge in the foreground until interrupted."""
     if not is_loopback_host(host):
@@ -473,6 +483,7 @@ def serve(
     server = BridgeServer(
         host=host, port=port, token=token, verbose=verbose,
         download_dir=download_dir, cors_origins=cors_origins,
+        allowed_hosts=allowed_hosts,
     ).start()
     print(f"NexDL bridge listening on http://{host}:{server.port}")
     if token:

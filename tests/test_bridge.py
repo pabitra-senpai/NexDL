@@ -91,13 +91,14 @@ class BridgeTests(unittest.TestCase):
                 self.server.port, "/download", "POST",
                 {"url": "https://example.com/d", "format": "best"},
             )
-        self.assertEqual(status, 202)
-        job_id = data["job_id"]
-        # Poll briefly for the background worker.
-        for _ in range(50):
-            _, status_data = _request(self.server.port, f"/status?id={job_id}")
-            if status_data["state"] in {"done", "error", "cancelled"}:
-                break
+            self.assertEqual(status, 202)
+            job_id = data["job_id"]
+            # Poll briefly for the background worker.
+            for _ in range(100):
+                _, status_data = _request(self.server.port, f"/status?id={job_id}")
+                if status_data["state"] in {"done", "error", "cancelled"}:
+                    break
+                time.sleep(0.01)
         self.assertEqual(status_data["state"], "done")
         self.assertEqual(status_data["path"], "/tmp/fake.mp4")
 
@@ -243,11 +244,11 @@ class BridgeDownloadPathTests(unittest.TestCase):
         )
         with patch.object(self.server, "extract", return_value=info):
             status, _ = self._post("videos/%(title)s.%(id)s.%(ext)s")
-        self.assertEqual(status, 202)
-        for _ in range(50):
-            if calls:
-                break
-            time.sleep(0.01)
+            self.assertEqual(status, 202)
+            for _ in range(100):
+                if calls:
+                    break
+                time.sleep(0.01)
         self.assertEqual(len(calls), 1)
         self.assertTrue(os.path.realpath(calls[0]).startswith(
             os.path.realpath(self.tmp.name) + os.sep

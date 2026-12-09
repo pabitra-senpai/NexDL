@@ -72,8 +72,42 @@ States: `queued`, `running`, `done`, `error`, `cancelled`.
 
 Request: `{"job_id": "..."}` → Response: `{"ok": true}`.
 
-## Authentication & CORS
+## Security
 
-Set `--token secret`; clients send `Authorization: Bearer secret`. Without a
-token the server binds to localhost and accepts local callers. CORS headers are
-always emitted and `OPTIONS` preflight returns 204.
+The bridge is a local HTTP API with network privileges, so it is secured by
+default. These options are breaking changes for callers used to the 0.4.0
+behavior.
+
+### Authentication
+
+- If `--token` is omitted, a random token is generated with
+  `secrets.token_urlsafe(32)` and printed on startup. Send it as
+  `Authorization: Bearer <token>` on every request. Tokens are compared with
+  `hmac.compare_digest`.
+- `--token secret` supplies your own token. `--no-auth` explicitly restores
+  anonymous access (a warning is printed).
+- Binding to a non-loopback host prints a warning and refuses to start unless a
+  token is configured; `--no-auth` is rejected there.
+
+### CORS and host checks
+
+- CORS is opt-in and repeatable: `--cors-origin https://app.example`. The
+  wildcard origin was removed; an allowed `Origin` is echoed back and an
+  `OPTIONS` preflight returns 204. Disallowed origins get no CORS headers and
+  requests with an unexpected `Origin` or `Host` header are rejected (403),
+  which protects against DNS rebinding.
+
+### Download directory
+
+`--download-dir DIR` (default: current directory) confines `/download`: an
+absolute `output` or one that resolves outside `DIR` is rejected with HTTP 400.
+Relative templates are stored below `DIR`. The CLI (without `--serve`) is
+trusted and is not affected.
+
+### Fetch restrictions
+
+Bridge requests block loopback, private, link-local and other special IP
+targets (including after DNS resolution) to prevent SSRF against local
+services. `--allowed-hosts example.com,cdn.example.com` additionally restricts
+which hosts `/extract`, `/search` and `/download` may fetch; subdomains are
+included. A caller cannot widen this list through request `opts`.

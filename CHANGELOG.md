@@ -12,6 +12,8 @@
   origin is gone. Unexpected `Origin`/`Host` headers are rejected (403).
 - Bridge (breaking): binding to a non-loopback host now warns and refuses to
   start unless a token is configured (`--no-auth` is rejected).
+- Bridge (breaking): private/loopback/link-local fetch targets are blocked by
+  default; optional `--allowed-hosts` restricts which hosts may be fetched.
 
 ### Fixed
 - Unknown iframes now run the full detector chain: obfuscated JS decoding

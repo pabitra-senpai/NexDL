@@ -261,6 +261,10 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="ORIGIN", help="allowed browser Origin for the bridge (repeatable)",
     )
     parser.add_argument(
+        "--allowed-hosts", default=None,
+        help="comma-separated hosts the bridge may fetch (default: all public hosts)",
+    )
+    parser.add_argument(
         "--detect", action="store_true",
         help="list all detected media/embed URLs without downloading",
     )
@@ -646,6 +650,7 @@ def main(argv: list[str] | None = None) -> int:
             download_dir=args.download_dir,
             no_auth=args.no_auth,
             cors_origins=args.cors_origins,
+            allowed_hosts=args.allowed_hosts.split(",") if args.allowed_hosts else None,
         )
     if args.update_rules:
         from .rules_update import DEFAULT_RULES_URL, update_rules
