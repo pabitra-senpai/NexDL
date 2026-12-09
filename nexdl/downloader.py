@@ -11,6 +11,7 @@ import subprocess
 import time
 import urllib.parse
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from contextlib import nullcontext
 from typing import Any, Callable
 
 from .exceptions import DownloadError, ExtractorError, MergeError, NetworkError
@@ -19,6 +20,9 @@ from .networking import HttpClient
 from .utils import (
     determine_ext,
     format_template,
+    hls_target_duration,
+    is_dash_live,
+    is_hls_live,
     parse_m3u8_master,
     parse_m3u8_media,
     parse_mpd,
@@ -150,6 +154,8 @@ class Downloader:
         segment_retries: int = 2,
         decrypt_segment: DecryptCallback | None = None,
         limit_rate: int | None = None,
+        live_duration: float | None = None,
+        live_poll: float = 1.0,
     ) -> None:
         self.http = http or HttpClient()
         self.ffmpeg = ffmpeg
@@ -159,6 +165,8 @@ class Downloader:
         self.segment_retries = max(0, segment_retries)
         self.decrypt_segment = decrypt_segment
         self.limit_rate = limit_rate
+        self.live_duration = live_duration
+        self.live_poll = max(0.1, live_poll)
         self.last_subtitles: list[str] = []
         self.last_sidecars: list[str] = []
 
@@ -746,12 +754,15 @@ class Downloader:
             if not os.path.exists(path) and os.path.exists(part):
                 pass  # keep partial file so the user can resume
 
-    def _playlist_segments(self, url: str, headers: dict[str, str]) -> list[dict[str, Any]]:
+    def _playlist_segments(
+        self, url: str, headers: dict[str, str], text: str | None = None
+    ) -> list[dict[str, Any]]:
         """Resolve a media playlist into segment descriptors (init first)."""
-        try:
-            text = self.http.get_text(url, headers=headers)
-        except Exception as exc:
-            raise DownloadError(f"Could not fetch HLS playlist: {exc}") from exc
+        if text is None:
+            try:
+                text = self.http.get_text(url, headers=headers)
+            except Exception as exc:
+                raise DownloadError(f"Could not fetch HLS playlist: {exc}") from exc
 
         variants = parse_m3u8_master(text, url)
         if variants:
@@ -766,10 +777,15 @@ class Downloader:
         init_url: str | None = None
         pending_range: str | None = None
         pending_key: dict[str, str] | None = None
+        pending_duration: float | None = None
         last_offset = 0
         for line in text.splitlines():
             line = line.strip()
             if not line:
+                continue
+            if line.startswith("#EXTINF:"):
+                match = re.match(r"#EXTINF:(\d+(?:\.\d+)?)", line)
+                pending_duration = float(match.group(1)) if match else None
                 continue
             if line.startswith("#EXT-X-KEY"):
                 attrs = self._parse_key_attrs(line)
@@ -806,9 +822,11 @@ class Downloader:
                     "url": urllib.parse.urljoin(url, line),
                     "range": pending_range,
                     "key": pending_key,
+                    "duration": pending_duration,
                 }
             )
             pending_range = None
+            pending_duration = None
         if init_url:
             segments.insert(0, {"url": init_url, "range": None, "key": None})
         if not segments:
@@ -983,6 +1001,70 @@ class Downloader:
                 pass
         return path
 
+    def _save_live_hls(
+        self,
+        video_url: str,
+        audio: dict[str, Any] | None,
+        path: str,
+        overwrite: bool,
+        progress: ProgressCallback | None,
+        headers: dict[str, str],
+        fmt: Format,
+    ) -> str:
+        """Record a live HLS stream for ``live_duration`` seconds."""
+        part = path + ".part"
+        apart = path + ".audio.part"
+        seen_video: set[str] = set()
+        seen_audio: set[str] = set()
+        recorded = [0.0]
+        begun = time.monotonic()
+        counter = [0]
+        limit = float(self.live_duration or 0)
+        deadline = begun + limit + self.live_poll * 20 + 30
+
+        try:
+            with open(part, "wb") as video_handle, (
+                open(apart, "wb") if audio else nullcontext()
+            ) as audio_handle:
+                while True:
+                    if self._cancelled() or time.monotonic() > deadline:
+                        break
+                    text = self.http.get_text(video_url, headers=headers)
+                    segments = self._playlist_segments(video_url, headers, text=text)
+                    fresh = [s for s in segments if s["url"] not in seen_video]
+                    for segment in fresh:
+                        seen_video.add(segment["url"])
+                    if fresh:
+                        self._write_segments(fresh, video_handle, headers, progress, begun, counter)
+                        recorded[0] += sum(s.get("duration") or 0 for s in fresh)
+
+                    if audio and audio_handle is not None:
+                        atext = self.http.get_text(audio["url"], headers=headers)
+                        asegments = self._playlist_segments(audio["url"], headers, text=atext)
+                        afresh = [s for s in asegments if s["url"] not in seen_audio]
+                        for segment in afresh:
+                            seen_audio.add(segment["url"])
+                        if afresh:
+                            self._write_segments(afresh, audio_handle, headers, progress, begun, counter)
+
+                    if recorded[0] >= limit or "#EXT-X-ENDLIST" in text:
+                        break
+                    time.sleep(self.live_poll)
+
+            if audio:
+                return self._remux_or_save(
+                    [part, apart], path, overwrite,
+                    audio_index=1, aac_filter=self._aac_filter(fmt.acodec),
+                )
+            return self._remux_or_save([part], path, overwrite)
+        finally:
+            for temporary in (part, apart):
+                if os.path.exists(temporary):
+                    try:
+                        os.remove(temporary)
+                    except OSError:
+                        pass
+
     def _save_manifest(
         self,
         fmt: Format,
@@ -1021,6 +1103,13 @@ class Downloader:
         else:
             video_url = fmt.url
 
+        # Live streams: poll the media playlist and append newly published
+        # segments until the requested duration has been recorded.
+        if self.live_duration is not None and is_hls_live(master):
+            return self._save_live_hls(
+                video_url, audio, path, overwrite, progress, headers, fmt
+            )
+
         video_segments = self._playlist_segments(video_url, headers)
         audio_segments = self._playlist_segments(audio["url"], headers) if audio else None
         if audio_segments and not (self.ffmpeg and shutil.which(self.ffmpeg)):
@@ -1039,6 +1128,92 @@ class Downloader:
                 return self._remux_or_save(
                     [part, apart], path, overwrite,
                     audio_index=1, aac_filter=self._aac_filter(fmt.acodec),
+                )
+            return self._remux_or_save([part], path, overwrite)
+        finally:
+            for temporary in (part, apart):
+                if os.path.exists(temporary):
+                    try:
+                        os.remove(temporary)
+                    except OSError:
+                        pass
+
+    def _save_live_dash(
+        self,
+        fmt: Format,
+        path: str,
+        overwrite: bool,
+        progress: ProgressCallback | None,
+        headers: dict[str, str],
+    ) -> str:
+        """Record a dynamic (live) DASH stream for ``live_duration`` seconds."""
+        part = path + ".part"
+        apart = path + ".audio.part"
+        seen_video: set[str] = set()
+        seen_audio: set[str] = set()
+        begun = time.monotonic()
+        counter = [0]
+        limit = float(self.live_duration or 0)
+        deadline = begun + limit + self.live_poll * 20 + 30
+        recorded = [0.0]
+        video_init_written = False
+        audio_init_written = False
+
+        def pick(entries: list[dict[str, Any]], want_audio: bool) -> dict[str, Any] | None:
+            items = [
+                item for item in entries
+                if item.get("segment_urls") and (
+                    item.get("vcodec") in (None, "", "none")
+                ) == want_audio
+            ]
+            return max(items, key=lambda item: item.get("tbr") or 0) if items else None
+
+        try:
+            with open(part, "wb") as video_handle, open(apart, "wb") as audio_handle:
+                while True:
+                    if self._cancelled() or time.monotonic() > deadline:
+                        break
+                    manifest = self.http.get_text(fmt.url, headers=headers)
+                    entries = parse_mpd(manifest, fmt.url)
+                    video = pick(entries, False)
+                    audio = pick(entries, True)
+
+                    for entry, seen, handle, is_audio, init_flag in (
+                        (video, seen_video, video_handle, False, video_init_written),
+                        (audio, seen_audio, audio_handle, True, audio_init_written),
+                    ):
+                        if not entry:
+                            continue
+                        descriptors: list[dict[str, Any]] = []
+                        init = entry.get("init_url")
+                        if init:
+                            if is_audio:
+                                if not audio_init_written:
+                                    descriptors.append({"url": init, "range": None})
+                                    audio_init_written = True
+                            elif not video_init_written:
+                                descriptors.append({"url": init, "range": None})
+                                video_init_written = True
+                        fresh = [
+                            {"url": url, "range": None}
+                            for url in entry["segment_urls"]
+                            if url not in seen
+                        ]
+                        for descriptor in fresh:
+                            seen.add(descriptor["url"])
+                        descriptors.extend(fresh)
+                        if descriptors:
+                            self._write_segments(descriptors, handle, headers, progress, begun, counter)
+
+                    recorded[0] += self.live_poll
+                    if recorded[0] >= limit:
+                        break
+                    time.sleep(self.live_poll)
+
+            if audio_init_written:
+                return self._remux_or_save(
+                    [part, apart], path, overwrite,
+                    audio_index=1, aac_filter=self._aac_filter(audio.get("acodec") if audio else None),
                 )
             return self._remux_or_save([part], path, overwrite)
         finally:
@@ -1086,6 +1261,11 @@ class Downloader:
             raise DownloadError("DASH representation has no downloadable segments")
         if audio and not audio.get("segment_urls"):
             audio = None
+
+        if self.live_duration is not None and is_dash_live(manifest):
+            return self._save_live_dash(
+                fmt, path, overwrite, progress, headers
+            )
 
         part = path + ".part"
         apart = path + ".audio.part"

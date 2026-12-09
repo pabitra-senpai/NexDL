@@ -357,6 +357,23 @@ def parse_mpd(manifest: str, base_url: str = "") -> list[dict[str, Any]]:
     return formats
 
 
+def is_hls_live(manifest: str) -> bool:
+    """True when an HLS media playlist has no EXT-X-ENDLIST (live/event)."""
+    return "#EXT-X-ENDLIST" not in (manifest or "")
+
+
+def hls_target_duration(manifest: str) -> float | None:
+    """Return EXT-X-TARGETDURATION in seconds, if present."""
+    match = re.search(r"#EXT-X-TARGETDURATION:(\d+(?:\.\d+)?)", manifest or "")
+    return float(match.group(1)) if match else None
+
+
+def is_dash_live(manifest: str) -> bool:
+    """True when a DASH MPD declares a dynamic (live) presentation."""
+    match = re.search(r"<MPD\b[^>]*\btype\s*=\s*[\"']dynamic[\"']", manifest or "", re.I)
+    return bool(match)
+
+
 def _split_attrs(value: str) -> list[str]:
     """Split a comma-separated attribute list, ignoring commas inside quotes."""
     parts: list[str] = []

@@ -173,6 +173,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="number of retries for HLS/DASH segments (default: 2)",
     )
     parser.add_argument(
+        "--live-duration", type=float, default=None,
+        help="record this many seconds from a live HLS/DASH stream",
+    )
+    parser.add_argument(
+        "--live-poll", type=float, default=1.0,
+        help="seconds between live playlist polls (default: 1.0)",
+    )
+    parser.add_argument(
         "--extract-audio", action="store_true", help="extract audio only with ffmpeg"
     )
     parser.add_argument(
@@ -358,6 +366,8 @@ def _process(
         max_workers=args.jobs,
         limit_rate=limit_rate,
         segment_retries=args.fragment_retries,
+        live_duration=args.live_duration,
+        live_poll=args.live_poll,
     )
     path = downloader.download(
         info,

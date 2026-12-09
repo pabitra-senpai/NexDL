@@ -55,6 +55,7 @@ GitHub Actions workflow that runs the offline suite on every push and PR.
 - **HLS & DASH in pure Python** — segment URLs, init segments and byte ranges
   are resolved locally; ffmpeg is used only for remuxing/merging. Encrypted HLS
   works through a caller-supplied decrypt callback — no keys are bundled.
+- **Live stream recording** — `--live-duration N` polls live HLS/DASH manifests and records N seconds, appending new segments as they are published.
 - **Browser cookie import** — `--cookies-from-browser firefox|chrome|chromium|brave|edge`
   reads local profiles with zero dependencies (Firefox SQLite + pure-Python
   AES-GCM for Chrome).
@@ -239,6 +240,8 @@ bridge. All `timestamp` values are Unix seconds.
 | `--match-title` | — | Only download if title matches this regex |
 | `--reject-title` | — | Skip download if title matches this regex |
 | `--fragment-retries` | `2` | HLS/DASH segment retries |
+| `--live-duration` | — | Record N seconds from a live HLS/DASH stream |
+| `--live-poll` | `1.0` | Seconds between live playlist polls |
 | `--extract-audio` | off | Extract audio only with ffmpeg |
 | `--audio-format` | `mp3` | Audio format for `--extract-audio` |
 | `--embed-subs` | off | Embed subtitles into the video with ffmpeg |
