@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import gzip
 import http.cookiejar
 import ipaddress
 import json
@@ -120,6 +119,7 @@ class HttpClient:
     proxies: dict[str, str] | None = None
     allowed_hosts: list[str] | None = None
     block_private: bool = False
+    max_bytes: int | None = 32 * 1024 * 1024
     _ssl_context: Any = field(default=None, repr=False, compare=False)
     _opener: Any = field(default=None, repr=False, compare=False)
 
@@ -143,22 +143,65 @@ class HttpClient:
             self._opener = urllib.request.build_opener(*handlers)
 
     @staticmethod
-    def _decode_body(raw: bytes, encoding: str) -> bytes:
+    def _bounded_decompress(
+        raw: bytes, wbits: int, max_bytes: int | None
+    ) -> bytes | None:
+        """Decompress with an output cap; ``None`` means invalid input."""
+        decompressor = zlib.decompressobj(wbits)
+        limit = max_bytes + 1 if max_bytes is not None else 0
+        try:
+            data = decompressor.decompress(raw, limit)
+        except zlib.error:
+            return None
+        if max_bytes is not None and (len(data) > max_bytes or decompressor.unconsumed_tail):
+            raise NetworkError(f"Decompressed response exceeds {max_bytes} bytes")
+        data += decompressor.flush()
+        if max_bytes is not None and len(data) > max_bytes:
+            raise NetworkError(f"Decompressed response exceeds {max_bytes} bytes")
+        return data
+
+    @staticmethod
+    def _decode_body(raw: bytes, encoding: str, max_bytes: int | None = None) -> bytes:
         """Decompress gzip or deflate bodies (plain urlopen does not)."""
         encoding = encoding.lower().strip()
         if encoding == "gzip":
-            try:
-                return gzip.decompress(raw)
-            except OSError:
-                return raw
+            decoded = HttpClient._bounded_decompress(
+                raw, 16 + zlib.MAX_WBITS, max_bytes
+            )
+            return decoded if decoded is not None else raw
         if encoding == "deflate":
             for wbits in (-zlib.MAX_WBITS, zlib.MAX_WBITS):
-                try:
-                    return zlib.decompress(raw, wbits)
-                except zlib.error:
-                    continue
+                decoded = HttpClient._bounded_decompress(raw, wbits, max_bytes)
+                if decoded is not None:
+                    return decoded
             return raw
         return raw
+
+    @staticmethod
+    def _read_limited(response: Any, max_bytes: int | None) -> bytes:
+        """Read a body without allowing an unbounded allocation."""
+        if max_bytes is None:
+            return response.read()
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            limit = min(64 * 1024, max_bytes - total + 1)
+            try:
+                chunk = response.read(limit)
+                sized = True
+            except TypeError:  # simple fake responses with read() only
+                chunk = response.read()
+                sized = False
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > max_bytes:
+                raise NetworkError(f"Response exceeds {max_bytes} bytes")
+            chunks.append(chunk)
+            # A test double that ignores ``size`` returns the whole body at once.
+            if not sized or len(chunk) > limit:
+                break
+        return b"".join(chunks)
 
     def _check_allowed(self, url: str, *, initial: bool = False) -> None:
         """Enforce the host allowlist and block private targets (SSRF guard)."""
@@ -258,8 +301,10 @@ class HttpClient:
         req = urllib.request.Request(url, data=body, headers=final_headers, method=method.upper())
         with self._urlopen(req, timeout=timeout) as res:
             self._check_allowed(res.geturl())
-            raw = res.read()
-            raw = self._decode_body(raw, res.headers.get("Content-Encoding", ""))
+            raw = self._read_limited(res, self.max_bytes)
+            raw = self._decode_body(
+                raw, res.headers.get("Content-Encoding", ""), self.max_bytes
+            )
             return Response(
                 url=res.geturl(),
                 status=res.status,

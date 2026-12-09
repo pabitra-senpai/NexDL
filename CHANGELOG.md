@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### Security
+- HTTP responses are capped at 32 MiB by default (`HttpClient.max_bytes`), with
+  bounded gzip/deflate decompression; streaming downloads are unaffected.
 - Bridge: `output` templates must be relative to `--download-dir` (default: cwd).
   Absolute paths and paths escaping the directory are rejected with HTTP 400.
 - Bridge (breaking): a random Bearer token is now generated and printed at
