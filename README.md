@@ -24,6 +24,11 @@
 
 **Documentation:** https://pabitra-senpai.github.io/NexDL/
 
+> One-time setup for the docs site: in **Settings → Pages**, set
+> *Build and deployment → Source* to **Deploy from a branch**, choose
+> **`gh-pages` / `(root)`**, and save. The `docs` workflow publishes to that
+> branch on every push to `main`.
+
 ## What the badges mean
 
 Most badges are **static and derived from this repository** — update them when
