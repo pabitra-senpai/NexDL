@@ -3,6 +3,12 @@
 The full history lives in the repository's
 [CHANGELOG.md](https://github.com/pabitra-senpai/NexDL/blob/main/CHANGELOG.md).
 
+## Unreleased
+
+- Iframe pages now run the full detector chain (obfuscated JS, meta tags,
+  inline JSON, JS variables, raw URLs) with the player-page `Referer`, and
+  report per-detector counts in diagnostics.
+
 ## 0.4.0
 
 Hardened release:

@@ -140,138 +140,31 @@ class GenericIE(InfoExtractor):
         ] + aux_texts
 
         formats: list[Format] = []
+        subtitles: dict[str, list[dict[str, Any]]] = {}
         title = self._og(page, "og:title") or self._title_from_html(page)
         thumb = self._og(page, "og:image") or self._og(page, "twitter:image")
         duration: int | None = None
-
-        # ---- 2. JSON-LD (including nested @graph) ------------------------
-        jsonld_count = 0
         for ld in self._json_ld(page):
             title = title or self._title_from_ld(ld)
             thumb = thumb or self._thumbnail_from_ld(ld)
             duration = duration or self._duration_from_ld(ld)
-            for content in self._jsonld_media(ld):
-                media_url = url_or_none(content)
-                if media_url:
-                    formats.append(
-                        self._format(
-                            media_url, format_id=f"jsonld{len(formats)}",
-                            ext=determine_ext(media_url), format_note="json-ld",
-                            source="generic:json-ld",
-                        )
-                    )
-                    jsonld_count += 1
-        note(f"JSON-LD: {jsonld_count} candidate(s)")
 
-        # ---- 3. Structured JSON blobs (recursive walk) -------------------
-        blob_count = 0
+        # ---- 2-7. All detectors, shared with iframe pages -----------------
         for text, text_source in scan_targets:
-            for blob in self._json_blobs(text):
-                for media_url in self._walk_json_urls(blob, url):
-                    formats.append(
-                        self._format(
-                            media_url, format_id=f"blob{len(formats)}",
-                            ext=determine_ext(media_url), format_note="json blob",
-                            source=source_of(text_source, "generic:json"),
-                        )
-                    )
-                    blob_count += 1
-        note(f"inline JSON: {blob_count} candidate(s)")
-
-        # ---- 4. Meta tags ------------------------------------------------
-        meta_count = 0
-        for prop in (
-            "og:video:secure_url", "og:video:url", "og:video", "og:audio",
-            "twitter:player:stream", "twitter:player", "twitter:image",
-        ):
-            for text, text_source in scan_targets:
-                raw = self._og(text, prop) or ""
-                media_url = url_or_none(html.unescape(raw))
-                if not media_url:
-                    continue
-                if prop in {"twitter:image", "og:image"} and not re.search(
-                    rf"\.({_MEDIA_EXT})(?:\?|$)", media_url, re.I
-                ):
-                    continue
-                formats.append(
-                    self._format(
-                        media_url, format_id=prop.replace(":", "_"),
-                        ext=determine_ext(media_url), format_note=prop,
-                        source=source_of(text_source, "generic:meta"),
-                    )
-                )
-                meta_count += 1
-                break
-        note(f"meta tags: {meta_count} candidate(s)")
-
-        # ---- 5. HTML media elements --------------------------------------
-        html_count = 0
-        for text, text_source in scan_targets:
-            for tag in re.findall(
-                r"<(?:video|source|audio|embed)\b[^>]*>", text, re.I
-            ):
-                src = self._search(
-                    tag, r'\b(?:src|data-src|data-url)\s*=\s*["\']([^"\']+)["\']'
-                )
-                if not src:
-                    continue
-                media_url = url_or_none(
-                    urllib.parse.urljoin(url, html.unescape(src))
-                )
-                if media_url:
-                    formats.append(
-                        self._format(
-                            media_url, format_id=f"html{len(formats)}",
-                            ext=determine_ext(media_url), format_note="html media",
-                            source=source_of(text_source, "generic:html"),
-                        )
-                    )
-                    html_count += 1
-        note(f"HTML media: {html_count} candidate(s)")
-
-        # ---- 6. JavaScript variable assignments --------------------------
-        js_count = 0
-        for text, text_source in scan_targets:
-            for found in re.finditer(
-                rf"(?:var|let|const)?\s*(?:{_URL_KEYS})\s*[:=]\s*"
-                r"[\"']([^\"']+\.(?:" + _MEDIA_EXT + r")[^\"']*)[\"']",
-                text,
-                re.I,
-            ):
-                raw = html.unescape(found.group(1)).replace("\\/", "/")
-                media_url = url_or_none(urllib.parse.urljoin(url, raw))
-                if media_url:
-                    formats.append(
-                        self._format(
-                            media_url, format_id=f"js{len(formats)}",
-                            ext=determine_ext(media_url), format_note="javascript",
-                            source=source_of(text_source, "generic:js"),
-                        )
-                    )
-                    js_count += 1
-        note(f"JavaScript: {js_count} candidate(s)")
-
-        # ---- 7. Subtitle tracks ------------------------------------------
-        subtitles: dict[str, list[dict[str, Any]]] = {}
-        for text, _source in scan_targets:
-            for tag in re.findall(r"<track\b[^>]*>", text, re.I):
-                src = self._search(tag, r'\bsrc\s*=\s*["\']([^"\']+)["\']')
-                if not src:
-                    continue
-                track_url = url_or_none(
-                    urllib.parse.urljoin(url, html.unescape(src))
-                )
-                if not track_url:
-                    continue
-                lang = self._search(
-                    tag, r'\bsrclang\s*=\s*["\']([^"\']+)["\']', default="und"
-                ) or "und"
-                label = self._search(
-                    tag, r'\blabel\s*=\s*["\']([^"\']+)["\']'
-                ) or lang
-                subtitles.setdefault(lang, []).append(
-                    {"url": track_url, "ext": "vtt", "name": label}
-                )
+            found, found_subs, counts = self._scan_page(text, url)
+            for fmt in found:
+                if text_source.startswith("generic:") and fmt.source in {
+                    "generic:json-ld", "generic:json", "generic:meta",
+                    "generic:html", "generic:js", "generic:regex",
+                }:
+                    fmt.source = text_source
+                formats.append(fmt)
+            for lang, entries in found_subs.items():
+                subtitles.setdefault(lang, []).extend(entries)
+            note(
+                f"{text_source}: "
+                + ", ".join(f"{key}={value}" for key, value in counts.items())
+            )
 
         # ---- 8. Iframes: auto re-extract known, recurse into unknown -----
         embed_urls: list[str] = []
@@ -304,45 +197,27 @@ class GenericIE(InfoExtractor):
                 return
             if not frame_page:
                 return
-            # Scan the iframe page with the same generic scanner.
+            # Decode obfuscated scripts inside the iframe before scanning.
+            expanded_frame = self._expand_scripts(frame_page)
+            if expanded_frame != frame_page:
+                note(f"iframe {embed_url}: decoded obfuscated JavaScript")
             local: list[Format] = []
-            for content in self._jsonld_media_from_page(frame_page):
-                media_url = url_or_none(content)
-                if media_url:
-                    local.append(
-                        self._format(media_url, format_id=f"iframe{len(local)}",
-                                     ext=determine_ext(media_url),
-                                     format_note="iframe media",
-                                     source="generic:iframe")
-                    )
-            for blob in self._json_blobs(frame_page):
-                for media_url in self._walk_json_urls(blob, embed_url):
-                    local.append(
-                        self._format(media_url, format_id=f"iframe{len(local)}",
-                                     ext=determine_ext(media_url),
-                                     format_note="iframe json",
-                                     source="generic:iframe")
-                    )
-            for tag in re.findall(
-                r"<(?:video|source|audio)\b[^>]*>", frame_page, re.I
-            ):
-                src = self._search(
-                    tag, r'\b(?:src|data-src|data-url)\s*=\s*["\']([^"\']+)["\']'
+            for frame_text in (frame_page, expanded_frame):
+                found, found_subs, counts = self._scan_page(
+                    frame_text, embed_url, source="generic:iframe"
                 )
-                if src:
-                    media_url = url_or_none(
-                        urllib.parse.urljoin(embed_url, html.unescape(src))
-                    )
-                    if media_url:
-                        local.append(
-                            self._format(media_url, format_id=f"iframe{len(local)}",
-                                         ext=determine_ext(media_url),
-                                         format_note="iframe media",
-                                         source="generic:iframe")
-                        )
+                local.extend(found)
+                for lang, entries in found_subs.items():
+                    subtitles.setdefault(lang, []).extend(entries)
+                note(
+                    f"iframe {embed_url}: "
+                    + ", ".join(f"{key}={value}" for key, value in counts.items())
+                )
+            # The player page URL must be the Referer for CDN-checked streams.
+            for fmt in local:
+                fmt.http_headers = {"Referer": embed_url, "Origin": origin}
             iframe_formats.extend(local)
-            note(f"unknown iframe {embed_url}: {len(local)} candidate(s)")
-            for nested in collect_iframes(frame_page):
+            for nested in collect_iframes(frame_page) + collect_iframes(expanded_frame):
                 follow_unknown(nested, depth + 1)
 
         known_embeds: list[str] = []
@@ -413,8 +288,14 @@ class GenericIE(InfoExtractor):
                     )
                 )
 
-        # If only embeds were found, keep the player URL as a re-extractable
-        # format even when the automatic second pass fails.
+        # An unknown iframe with no detectable media deserves a clear hint.
+        if not formats and unknown_embeds and not known_embeds:
+            raise ExtractorError(
+                "Found an iframe player but no media inside it. "
+                "Try --browser-detect (needs Playwright) to render the page."
+            )
+        # If only known embeds were found, keep the player URL as a
+        # re-extractable format even when the automatic second pass fails.
         if not formats and embed_urls:
             for embed in embed_urls:
                 formats.append(
@@ -502,6 +383,139 @@ class GenericIE(InfoExtractor):
         return info
 
     # ---- helpers --------------------------------------------------------
+    def _scan_page(
+        self,
+        text: str,
+        base_url: str,
+        source: str = "",
+    ) -> tuple[list[Format], dict[str, list[dict[str, Any]]], dict[str, int]]:
+        """Run all media detectors on one page/response.
+
+        ``base_url`` is used to resolve relative links and ``source`` overrides
+        the format source (used for iframe pages). Returns formats, subtitle
+        tracks and per-detector counts for diagnostics.
+        """
+        formats: list[Format] = []
+        subtitles: dict[str, list[dict[str, Any]]] = {}
+        counts: dict[str, int] = {}
+
+        def add(media_url: str, default_source: str, note: str, **kwargs: Any) -> None:
+            fmt = self._format(
+                media_url,
+                format_id=f"{note.split(':')[0]}{len(formats)}",
+                ext=determine_ext(media_url),
+                format_note=note,
+                source=source or default_source,
+                **kwargs,
+            )
+            if source:
+                fmt.http_headers = {"Referer": base_url}
+            formats.append(fmt)
+
+        # JSON-LD
+        found = 0
+        for ld in self._json_ld(text):
+            for content in self._jsonld_media(ld):
+                media_url = url_or_none(content)
+                if media_url:
+                    media_url = urllib.parse.urljoin(base_url, media_url)
+                    add(media_url, "generic:json-ld", "json-ld")
+                    found += 1
+        counts["jsonld"] = found
+
+        # Structured inline JSON blobs
+        found = 0
+        for blob in self._json_blobs(text):
+            for media_url in self._walk_json_urls(blob, base_url):
+                add(media_url, "generic:json", "json blob")
+                found += 1
+        counts["json"] = found
+
+        # Meta tags
+        found = 0
+        for prop in (
+            "og:video:secure_url", "og:video:url", "og:video", "og:audio",
+            "twitter:player:stream", "twitter:player", "twitter:image",
+        ):
+            media_url = url_or_none(html.unescape(self._og(text, prop) or ""))
+            if not media_url:
+                continue
+            if prop in {"twitter:image", "og:image"} and not re.search(
+                rf"\.({_MEDIA_EXT})(?:\?|$)", media_url, re.I
+            ):
+                continue
+            add(media_url, "generic:meta", prop)
+            found += 1
+            break
+        counts["meta"] = found
+
+        # HTML media elements
+        found = 0
+        for tag in re.findall(
+            r"<(?:video|source|audio|embed)\b[^>]*>", text, re.I
+        ):
+            src = self._search(
+                tag, r'\b(?:src|data-src|data-url)\s*=\s*["\']([^"\']+)["\']'
+            )
+            if not src:
+                continue
+            media_url = url_or_none(
+                urllib.parse.urljoin(base_url, html.unescape(src))
+            )
+            if media_url:
+                add(media_url, "generic:html", "html media")
+                found += 1
+        counts["html"] = found
+
+        # JavaScript variable assignments
+        found = 0
+        for match in re.finditer(
+            rf"(?:var|let|const)?\s*(?:{_URL_KEYS})\s*[:=]\s*"
+            r"[\"']([^\"']+\.(?:" + _MEDIA_EXT + r")[^\"']*)[\"']",
+            text,
+            re.I,
+        ):
+            raw = html.unescape(match.group(1)).replace("\\/", "/")
+            media_url = url_or_none(urllib.parse.urljoin(base_url, raw))
+            if media_url:
+                add(media_url, "generic:js", "javascript")
+                found += 1
+        counts["js"] = found
+
+        # Subtitle tracks
+        found = 0
+        for tag in re.findall(r"<track\b[^>]*>", text, re.I):
+            src = self._search(tag, r'\bsrc\s*=\s*["\']([^"\']+)["\']')
+            if not src:
+                continue
+            track_url = url_or_none(
+                urllib.parse.urljoin(base_url, html.unescape(src))
+            )
+            if not track_url:
+                continue
+            lang = self._search(
+                tag, r'\bsrclang\s*=\s*["\']([^"\']+)["\']', default="und"
+            ) or "und"
+            label = self._search(tag, r'\blabel\s*=\s*["\']([^"\']+)["\']') or lang
+            subtitles.setdefault(lang, []).append(
+                {"url": track_url, "ext": "vtt", "name": label}
+            )
+            found += 1
+        counts["tracks"] = found
+
+        # Raw URL fallback (always collected; ranked low by the scorer)
+        found = 0
+        for media_url in re.findall(
+            rf'https?://[^\s"\'<>\\]+\.(?:{_MEDIA_EXT})(?:\?[^\s"\'<>]*)?',
+            text,
+            re.I,
+        ):
+            add(html.unescape(media_url), "generic:regex", "found in page")
+            found += 1
+        counts["raw"] = found
+
+        return formats, subtitles, counts
+
     def _validate(
         self, formats: list[Format], referer: str, origin: str
     ) -> list[Format]:

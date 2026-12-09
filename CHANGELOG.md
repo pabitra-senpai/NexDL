@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Unknown iframes now run the full detector chain: obfuscated JS decoding
+  (`atob`, eval packers), inline JSON, JS variables, meta tags and raw URLs —
+  not just JSON-LD / `<video>` / JSON blobs.
+- Formats discovered inside an iframe carry the player page as `Referer` and
+  the site origin as `Origin`.
+- All page scanning is shared through `_scan_page()` so the main page and
+  iframes behave identically; per-detector counts are reported in diagnostics.
+- Unknown iframes with no media produce a clear `--browser-detect` hint.
+
 ## 0.4.0 — 2026-12-09
 
 ### Added

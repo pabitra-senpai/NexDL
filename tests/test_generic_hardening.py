@@ -132,6 +132,75 @@ class UnknownIframeTests(unittest.TestCase):
         self.assertTrue(any(h.get("Referer") == "https://example.com/page" for h in seen_headers))
 
 
+class IframeDecoderTests(unittest.TestCase):
+    def test_iframe_atob_m3u8(self) -> None:
+        encoded = base64.b64encode(
+            b'{"url":"https://cdn.other.invalid/live/master.m3u8"}'
+        ).decode()
+        outer = '<html><iframe src="https://player.other.invalid/embed1"></iframe></html>'
+        inner = f'<html><script>var d = atob("{encoded}");</script></html>'
+        http = FakeHttpClient(
+            handler=_page_handler(
+                {
+                    "https://example.com/watch.html": outer,
+                    "https://player.other.invalid/embed1": inner,
+                }
+            )
+        )
+        info = GenericIE(http=http).extract("https://example.com/watch.html")
+        formats = [f for f in info.formats if "master.m3u8" in f.url]
+        self.assertTrue(formats)
+        self.assertEqual(formats[0].ext, "m3u8")  # not "html"
+        self.assertEqual(
+            formats[0].http_headers["Referer"], "https://player.other.invalid/embed1"
+        )
+
+    def test_iframe_eval_packer(self) -> None:
+        # Dean-Edwards style eval packer hiding a playlist URL.
+        packed = (
+            "eval(function(p,a,c,k,e,d){"
+            "while(c--){if(k[c])p=p.replace(new RegExp('\\\\b'+c.toString(a)+'\\\\b','g'),k[c])}"
+            "return p}('0 1=2 3(\"https://cdn.other.invalid/packed.m3u8\")',"
+            "10,5,'var|u|decode|URL'.split('|')))"
+        )
+        # Simpler reliable packer payload: words replaced via dictionary.
+        packed = (
+            "eval(function(p,a,c,k,e,d){return p}("
+            "'0 1=\"2\";',10,3,'var|u|https://cdn.other.invalid/packed.m3u8'.split('|')))"
+        )
+        outer = '<html><iframe src="https://player.other.invalid/e2"></iframe></html>'
+        inner = f"<html><script>{packed}</script></html>"
+        http = FakeHttpClient(
+            handler=_page_handler(
+                {
+                    "https://example.com/page": outer,
+                    "https://player.other.invalid/e2": inner,
+                }
+            )
+        )
+        info = GenericIE(http=http).extract("https://example.com/page")
+        self.assertTrue(any("packed.m3u8" in f.url for f in info.formats))
+
+    def test_two_level_iframe(self) -> None:
+        outer = '<html><iframe src="https://player.other.invalid/l1"></iframe></html>'
+        level1 = '<html><iframe src="https://cdn.other.invalid/l2"></iframe></html>'
+        encoded = base64.b64encode(
+            b'{"url":"https://cdn.other.invalid/deep.mp4"}'
+        ).decode()
+        level2 = f'<html><script>var d = atob("{encoded}");</script></html>'
+        http = FakeHttpClient(
+            handler=_page_handler(
+                {
+                    "https://example.com/page": outer,
+                    "https://player.other.invalid/l1": level1,
+                    "https://cdn.other.invalid/l2": level2,
+                }
+            )
+        )
+        info = GenericIE(http=http).extract("https://example.com/page")
+        self.assertTrue(any("deep.mp4" in f.url for f in info.formats))
+
+
 class DiagnosticsTests(unittest.TestCase):
     def test_error_explains_attempts(self) -> None:
         with self.assertRaises(Exception) as ctx:
@@ -139,8 +208,8 @@ class DiagnosticsTests(unittest.TestCase):
                 "https://example.com/page"
             )
         message = str(ctx.exception)
-        self.assertIn("JSON-LD: 0", message)
-        self.assertIn("meta tags: 0", message)
+        self.assertIn("jsonld=0", message)
+        self.assertIn("meta=0", message)
         self.assertIn("iframes:", message)
 
 

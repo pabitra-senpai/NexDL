@@ -73,7 +73,8 @@
   dependency-free.
 - **Deep generic detection** — decodes obfuscated JS (`eval` packers, `atob`,
   `\\x` escapes, URL-encoded JSON), follows JS-discovered API endpoints and
-  unknown iframes recursively, parses big inline JSON blobs (`__NEXT_DATA__`,
+  unknown iframes recursively (with the same full detector chain, including
+  `atob`/eval decoding and player-page `Referer`), parses big inline JSON blobs (`__NEXT_DATA__`,
   `__INITIAL_STATE__`), auto re-extracts known embeds, and sends Referer/Origin
   headers. Use `--detect` to list everything found, `--validate` to HEAD-check.
 - **HLS & DASH in pure Python** — segment URLs, init segments and byte ranges
