@@ -21,8 +21,11 @@ By default the server binds to 127.0.0.1 only. Set ``token`` to require
 
 from __future__ import annotations
 
+import hmac
 import json
 import os
+import secrets
+import sys
 import threading
 import time
 import urllib.parse
@@ -164,7 +167,9 @@ class BridgeServer:
             def _authorized(self) -> bool:
                 if not outer.token:
                     return True
-                if self.headers.get("Authorization") == f"Bearer {outer.token}":
+                header = self.headers.get("Authorization") or ""
+                provided = header[7:] if header.startswith("Bearer ") else ""
+                if hmac.compare_digest(provided, outer.token):
                     return True
                 self._send_json(401, {"error": "unauthorized"})
                 return False
@@ -378,14 +383,32 @@ class BridgeServer:
                 job.state = "cancelled" if job.cancel.is_set() else "error"
 
 
+def resolve_token(token: str | None, no_auth: bool = False) -> str | None:
+    """Return the bridge token, generating one unless auth is disabled."""
+    if no_auth:
+        print(
+            "WARNING: NexDL bridge authentication is disabled (--no-auth); "
+            "any client that can reach the port may use the API.",
+            file=sys.stderr,
+        )
+        return None
+    if token:
+        return token
+    token = secrets.token_urlsafe(32)
+    print(f"NexDL bridge token: {token}", flush=True)
+    return token
+
+
 def serve(
     host: str = "127.0.0.1",
     port: int = 8765,
     token: str | None = None,
     verbose: bool = False,
     download_dir: str | None = None,
+    no_auth: bool = False,
 ) -> int:
     """Run the bridge in the foreground until interrupted."""
+    token = resolve_token(token, no_auth)
     server = BridgeServer(
         host=host, port=port, token=token, verbose=verbose,
         download_dir=download_dir,

@@ -5,6 +5,9 @@
 ### Security
 - Bridge: `output` templates must be relative to `--download-dir` (default: cwd).
   Absolute paths and paths escaping the directory are rejected with HTTP 400.
+- Bridge (breaking): a random Bearer token is now generated and printed at
+  startup when `--token` is omitted; pass `--no-auth` to restore anonymous
+  access. Tokens are compared with `hmac.compare_digest`.
 
 ### Fixed
 - Unknown iframes now run the full detector chain: obfuscated JS decoding

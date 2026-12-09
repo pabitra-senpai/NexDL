@@ -12,7 +12,8 @@ import urllib.request
 from typing import Any
 from unittest.mock import patch
 
-from nexdl.bridge import BridgeServer
+from nexdl.bridge import BridgeServer, resolve_token
+from nexdl.cli import build_parser
 from nexdl.models import Format, MediaInfo
 
 
@@ -113,6 +114,10 @@ class BridgeTests(unittest.TestCase):
         try:
             status, _ = _request(server.port, "/health")
             self.assertEqual(status, 401)
+            status, _ = _request(
+                server.port, "/health", headers={"Authorization": "Bearer wrong"}
+            )
+            self.assertEqual(status, 401)
             status, data = _request(
                 server.port, "/health", headers={"Authorization": "Bearer secret"}
             )
@@ -128,6 +133,26 @@ class BridgeTests(unittest.TestCase):
         with urllib.request.urlopen(req, timeout=5) as res:
             self.assertEqual(res.status, 204)
             self.assertEqual(res.headers["Access-Control-Allow-Origin"], "*")
+
+
+class BridgeTokenTests(unittest.TestCase):
+    def test_generated_token_is_printed(self) -> None:
+        with patch("nexdl.bridge.secrets.token_urlsafe", return_value="generated") as gen, \
+                patch("builtins.print") as printer:
+            token = resolve_token(None)
+        self.assertEqual(token, "generated")
+        gen.assert_called_once_with(32)
+        self.assertIn("generated", " ".join(str(c) for c in printer.call_args_list))
+
+    def test_explicit_token_and_no_auth(self) -> None:
+        with patch("builtins.print") as printer:
+            self.assertEqual(resolve_token("mine"), "mine")
+            self.assertIsNone(resolve_token("mine", no_auth=True))
+        self.assertTrue(any("WARNING" in str(c) for c in printer.call_args_list))
+
+    def test_cli_flags(self) -> None:
+        args = build_parser().parse_args(["--serve", "--no-auth", "--token", "t"])
+        self.assertTrue(args.no_auth)
 
 
 class _RecordingDownloader:

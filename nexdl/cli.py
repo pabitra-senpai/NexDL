@@ -253,6 +253,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="directory the bridge may write downloads to (default: cwd)",
     )
     parser.add_argument(
+        "--no-auth", action="store_true",
+        help="disable bridge authentication (not recommended)",
+    )
+    parser.add_argument(
         "--detect", action="store_true",
         help="list all detected media/embed URLs without downloading",
     )
@@ -636,6 +640,7 @@ def main(argv: list[str] | None = None) -> int:
         return serve(
             host=args.host, port=args.port, token=args.token,
             download_dir=args.download_dir,
+            no_auth=args.no_auth,
         )
     if args.update_rules:
         from .rules_update import DEFAULT_RULES_URL, update_rules
