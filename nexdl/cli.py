@@ -141,6 +141,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--cookies", default=None, help="Netscape-format cookie file"
     )
     parser.add_argument(
+        "--cookies-from-browser", default=None, metavar="BROWSER",
+        help="import cookies from firefox/chrome/chromium/brave/edge",
+    )
+    parser.add_argument(
+        "--browser-profile", default=None,
+        help="browser profile for --cookies-from-browser",
+    )
+    parser.add_argument(
         "--add-headers", action="append", dest="add_headers", default=None,
         metavar="KEY:VALUE", help="extra HTTP header (repeatable)",
     )
@@ -566,9 +574,23 @@ def main(argv: list[str] | None = None) -> int:
             # Each worker gets its own client and cookie jar, so parallel
             # batches never share a mutable urllib cookie processor.
             jar = None
+            cookie_notes: list[str] = []
             if args.cookies:
                 jar = _cookiejar.MozillaCookieJar(args.cookies)
                 jar.load(ignore_discard=True, ignore_expires=True)
+            if args.cookies_from_browser:
+                from .cookies import load_browser_cookies
+
+                browser_jar = load_browser_cookies(
+                    args.cookies_from_browser,
+                    profile=args.browser_profile,
+                    logger=cookie_notes.append,
+                )
+                if jar is None:
+                    jar = browser_jar
+                else:
+                    for cookie in browser_jar:
+                        jar.set_cookie(cookie)
             client = HttpClient(
                 timeout=args.timeout,
                 verify=not args.no_verify,
@@ -586,6 +608,8 @@ def main(argv: list[str] | None = None) -> int:
                     key, separator, value = item.partition(":")
                     if separator:
                         client.headers[key.strip()] = value.strip()
+            if cookie_notes and client.diagnostics is not None:
+                client.diagnostics.extend(cookie_notes)
             return client
 
         http = build_http()

@@ -55,6 +55,9 @@ GitHub Actions workflow that runs the offline suite on every push and PR.
 - **HLS & DASH in pure Python** — segment URLs, init segments and byte ranges
   are resolved locally; ffmpeg is used only for remuxing/merging. Encrypted HLS
   works through a caller-supplied decrypt callback — no keys are bundled.
+- **Browser cookie import** — `--cookies-from-browser firefox|chrome|chromium|brave|edge`
+  reads local profiles with zero dependencies (Firefox SQLite + pure-Python
+  AES-GCM for Chrome).
 - **No bundled secrets** — no private API keys, signing secrets or token
   generators are shipped.
 
@@ -228,6 +231,8 @@ bridge. All `timestamp` values are Unix seconds.
 | `--allow-hosts` | — | Comma-separated host allowlist (subdomains included) |
 | `--proxy` | — | Proxy URL used for HTTP and HTTPS |
 | `--cookies` | — | Netscape-format cookie file |
+| `--cookies-from-browser` | — | Import cookies from `firefox`/`chrome`/`chromium`/`brave`/`edge` |
+| `--browser-profile` | — | Profile name for `--cookies-from-browser` |
 | `--add-headers` | — | Extra `KEY:VALUE` header (repeatable) |
 | `--sleep-requests` | `0.0` | Seconds to wait before each HTTP request |
 | `--limit-rate` | — | Max download speed (e.g. `50K`, `1M`, `2G`) |

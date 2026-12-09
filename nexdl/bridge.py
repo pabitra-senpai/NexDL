@@ -32,6 +32,7 @@ from typing import Any
 from .downloader import Downloader
 from .exceptions import NexDLError
 from .extractors import extract_info
+from .networking import HttpClient
 from .version import __version__
 
 # Downloader kwargs that callers may pass through /download.
@@ -95,6 +96,25 @@ class BridgeServer:
         # Injectable for tests / host apps.
         self.extract = extract_info
         self.downloader_factory = Downloader
+
+    @staticmethod
+    def _http_from_opts(opts: dict[str, Any]) -> tuple[HttpClient | None, dict[str, Any]]:
+        """Consume browser-cookie opts and build a fresh HttpClient."""
+        remaining = dict(opts)
+        browser = remaining.pop("cookies_from_browser", None)
+        if not browser:
+            return None, remaining
+        profile = remaining.pop("browser_profile", None)
+        from .cookies import load_browser_cookies
+
+        jar = load_browser_cookies(str(browser), profile=profile)
+        timeout = remaining.pop("timeout", None)
+        hosts = remaining.pop("allowed_hosts", None)
+        return HttpClient(
+            cookiejar=jar,
+            timeout=float(timeout) if timeout else 20.0,
+            allowed_hosts=hosts.split(",") if isinstance(hosts, str) else hosts,
+        ), remaining
 
     # ---- lifecycle ------------------------------------------------------
     def start(self) -> "BridgeServer":
@@ -197,7 +217,8 @@ class BridgeServer:
                     self._send_json(400, {"error": "opts must be an object"})
                     return
                 try:
-                    info = outer.extract(url, **opts)
+                    http, opts = outer._http_from_opts(opts)
+                    info = outer.extract(url, http=http, **opts) if http else outer.extract(url, **opts)
                     self._send_json(200, info.to_dict())
                 except NexDLError as exc:
                     self._send_json(400, {"error": str(exc), "type": type(exc).__name__})
@@ -273,7 +294,8 @@ class BridgeServer:
         try:
             with self.lock:
                 job.state = "running"
-            info = self.extract(url, **opts)
+            http, opts = self._http_from_opts(opts)
+            info = self.extract(url, http=http, **opts) if http else self.extract(url, **opts)
 
             def progress(downloaded: int, total: int | None, speed: float) -> None:
                 with self.lock:
