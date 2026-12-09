@@ -506,8 +506,15 @@ def format_template(
     if directory:
         # Sanitize each directory component so template fields like
         # %(title)s in a path do not create illegal directory names.
-        parts = [sanitize_filename(part, max_len=200) for part in directory.split(os.sep)]
-        directory = os.sep.join(parts)
+        # Preserve absolute path indicator (leading empty component from split).
+        parts = directory.split(os.sep)
+        sanitized_parts = []
+        for part in parts:
+            if part == "":
+                sanitized_parts.append("")
+            else:
+                sanitized_parts.append(sanitize_filename(part, max_len=200))
+        directory = os.sep.join(sanitized_parts)
         os.makedirs(directory, exist_ok=True)
         return os.path.join(directory, basename)
     return basename
