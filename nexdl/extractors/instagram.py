@@ -108,7 +108,11 @@ class InstagramIE(InfoExtractor):
                         break
 
         if not formats:
-            raise ExtractorError("Instagram page contains no media (login may be required)")
+            raise ExtractorError(
+                "Instagram page contains no public media. Login is likely required: "
+                "pass your session with --cookies-from-browser firefox|chrome|... "
+                "or --cookie-string 'sessionid=...; ...' (copy from browser DevTools)."
+            )
 
         canonical = self._search(page, r'<link[^>]+rel\s*=\s*["\']canonical["\'][^>]+href\s*=\s*["\']([^"\']+)')
         return self._build_info(

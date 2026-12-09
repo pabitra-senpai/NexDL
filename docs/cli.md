@@ -87,6 +87,9 @@ Output template fields: `%(id)s`, `%(title)s`, `%(uploader)s`/`%(channel)s`,
 | `--port` | `8765` | Bridge bind port |
 | `--token` | — | Bearer token for the bridge |
 | `--config` | — | Config file (`~/.config/nexdl/config.ini`) |
+| `--browser-detect` | off | Headless Chromium media detection (requires Playwright) |
+| `--update-rules` | off | Download community declarative rules and exit |
+| `--rules-url` | community repo | Base URL for `--update-rules` |
 | `--diagnostics` | off | Print retry/plugin diagnostics |
 | `-q`, `--quiet` | off | Suppress progress output |
 | `--list-extractors` | off | Print registered extractors |

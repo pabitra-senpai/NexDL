@@ -65,6 +65,12 @@
 - **Resumable downloads** — `.part` files with HTTP Range where supported.
 - **Subtitles & post-processing** — VTT tracks, ffmpeg-based embed/merge,
   metadata, thumbnails, audio extraction and chapter splitting.
+- **Community rules** — `nexdl --update-rules` fetches declarative JSON rules
+  from a community repo into `~/.config/nexdl/rules/` (HTTPS only, path-safe).
+  Rules from there are loaded alongside bundled ones.
+- **Optional browser detection** — `--browser-detect` uses Playwright (install
+  separately) to capture media URLs from JS-rendered pages; default stays
+  dependency-free.
 - **Deep generic detection** — decodes obfuscated JS (`eval` packers, `atob`,
   `\\x` escapes, URL-encoded JSON), follows JS-discovered API endpoints and
   unknown iframes recursively, parses big inline JSON blobs (`__NEXT_DATA__`,
@@ -293,6 +299,9 @@ platform channel or REST bridge. All `timestamp` values are Unix seconds.
 | `--detect` | off | List all detected media/embed/subtitle URLs without downloading |
 | `--validate` | off | Verify candidate URLs with HEAD before downloading |
 | `--no-follow-embeds` | off | Do not auto re-extract known embedded players |
+| `--browser-detect` | off | Detect JS-loaded media via headless Chromium (needs Playwright) |
+| `--update-rules` | off | Download community declarative rules and exit |
+| `--rules-url` | community repo | Base URL for `--update-rules` |
 | `--add-headers` | — | Extra `KEY:VALUE` header (repeatable) |
 | `--sleep-requests` | `0.0` | Seconds to wait before each HTTP request |
 | `--limit-rate` | — | Max download speed (e.g. `50K`, `1M`, `2G`) |
@@ -553,6 +562,8 @@ for entry in playlist.entries[:2]:
   callback — NexDL ships no decrypter.
 - Subtitles are saved as raw VTT; `--embed-subs` muxes them but does not
   transcode between formats.
+- Sites behind Cloudflare/bot challenges cannot be solved; NexDL reports this
+  clearly. Supply session cookies via `--cookies*` or try `--browser-detect`.
 - No DRM, subscription or paywall bypass is attempted.
 - The advisory lint/type-check CI job is non-blocking (ruff/mypy wheels are
   unavailable on Android/Termux).

@@ -11,6 +11,12 @@
 - CLI `--detect`, `--validate`, `--no-follow-embeds`, `--cookie-string`.
 - Default pure-Python AES-128-CBC HLS decryption (key fetched from playlist URI).
 - Clear DRM (Widevine/PlayReady/FairPlay/SAMPLE-AES) and ffmpeg-missing messages.
+- HLS variant selection now honours the selected format id/height/bitrate.
+- Clear bot-protection (Cloudflare) errors with cookie hints.
+- YouTube Mix (`RD...`) playlists use `/next` with a clear fallback message.
+- Instagram login-required error now explains how to pass cookies.
+- Optional `--browser-detect` (Playwright) for JS-rendered pages.
+- Community declarative rules: `--update-rules` / `--rules-url`, user rules dir.
 
 ## 0.3.1 — 2026-12-09
 

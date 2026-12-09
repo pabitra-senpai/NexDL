@@ -1148,7 +1148,29 @@ class Downloader:
                 item for item in variants
                 if audio and item.get("audio_group") == audio["group_id"]
             ]
-            chosen = max(matching or variants, key=lambda item: item.get("tbr") or 0)
+            pool = matching or variants
+            chosen = None
+            wanted_id = (fmt.format_id or "").strip()
+            if wanted_id.startswith("variant-"):
+                wanted_id = wanted_id[len("variant-"):]
+            if wanted_id:
+                chosen = next(
+                    (item for item in pool if str(item.get("format_id")) == wanted_id),
+                    None,
+                )
+            if chosen is None and fmt.height:
+                with_height = [item for item in pool if item.get("height")]
+                if with_height:
+                    chosen = min(
+                        with_height,
+                        key=lambda item: abs(int(item["height"]) - int(fmt.height or 0)),
+                    )
+            if chosen is None and fmt.tbr:
+                chosen = min(
+                    pool, key=lambda item: abs(int(item.get("tbr") or 0) - int(fmt.tbr or 0))
+                )
+            if chosen is None:
+                chosen = max(pool, key=lambda item: item.get("tbr") or 0)
             video_url = chosen["url"]
         else:
             video_url = fmt.url

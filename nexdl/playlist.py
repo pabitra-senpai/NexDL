@@ -122,7 +122,11 @@ def extract_playlist(
 
     if playlist_match:
         list_id = playlist_match.group("list") or playlist_match.group("watchlist")
-        endpoint = "https://www.youtube.com/youtubei/v1/playlist?key=" + api_key
+        if list_id.startswith("RD"):
+            # Auto-generated mixes use /next, not /playlist.
+            endpoint = "https://www.youtube.com/youtubei/v1/next?key=" + api_key
+        else:
+            endpoint = "https://www.youtube.com/youtubei/v1/playlist?key=" + api_key
         payload: dict[str, Any] = {"context": context, "playlistId": list_id}
         info_id = list_id
     else:
@@ -167,6 +171,12 @@ def extract_playlist(
         if playlist_end is not None and len(entries) >= playlist_end:
             break
     if not entries:
+        if info_id.startswith("RD"):
+            raise ExtractorError(
+                f"Could not resolve YouTube Mix {info_id}. "
+                "Mix playlists are generated dynamically; pass a single video URL "
+                "from the mix instead (e.g. ...watch?v=VIDEO_ID&list=RD...)."
+            )
         raise ExtractorError("Playlist contains no videos")
     return PlaylistInfo(id=info_id, webpage_url=url, title=title, entries=entries)
 

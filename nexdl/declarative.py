@@ -197,13 +197,27 @@ def make_extractor(rule: dict[str, Any]) -> type[InfoExtractor]:
 
 
 def load_rules() -> Iterator[dict[str, Any]]:
-    """Yield validated rule documents bundled with the package."""
+    """Yield validated rules from the package and the user rules directory."""
     RULE_LOAD_ERRORS.clear()
+    sources: list[Any] = []
     try:
-        root = resources.files(_PACKAGE).joinpath(_RULES_DIR)
-        paths = sorted(root.iterdir(), key=lambda item: item.name)
+        sources.append(resources.files(_PACKAGE).joinpath(_RULES_DIR))
     except (FileNotFoundError, ModuleNotFoundError, TypeError):
-        return
+        pass
+    try:
+        from .rules_update import user_rules_dir
+
+        directory = user_rules_dir()
+        if directory.is_dir():
+            sources.append(directory)
+    except Exception:
+        pass
+    paths: list[Any] = []
+    for source in sources:
+        try:
+            paths.extend(sorted(source.iterdir(), key=lambda item: item.name))
+        except Exception:
+            continue
     seen: set[str] = set()
     for path in paths:
         if path.name.startswith("_") or not path.name.endswith(".json"):

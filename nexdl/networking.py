@@ -173,6 +173,18 @@ class HttpClient:
                     req, timeout=effective_timeout, context=self._ssl_context
                 )
             except urllib.error.HTTPError as exc:
+                headers = exc.headers or {}
+                server = str(headers.get("Server", "")).lower()
+                if (
+                    exc.code in (403, 503)
+                    and ("cloudflare" in server or headers.get("cf-mitigated"))
+                ):
+                    raise NetworkError(
+                        f"{req.get_method()} {req.full_url} blocked by bot protection "
+                        "(Cloudflare challenge). NexDL cannot solve JS challenges; "
+                        "pass cookies via --cookies/--cookies-from-browser/"
+                        "--cookie-string or use an allowed host."
+                    ) from exc
                 last_error = exc
                 if exc.code < 500 and exc.code != 429:
                     break

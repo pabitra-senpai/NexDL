@@ -264,6 +264,18 @@ def build_parser() -> argparse.ArgumentParser:
         "--cookie-string", default=None,
         help="Netscape-style cookie string pasted from browser DevTools",
     )
+    parser.add_argument(
+        "--browser-detect", action="store_true",
+        help="use headless Chromium (Playwright) to detect JS-loaded media",
+    )
+    parser.add_argument(
+        "--update-rules", action="store_true",
+        help="download community declarative rules and exit",
+    )
+    parser.add_argument(
+        "--rules-url", default=None,
+        help="base URL for --update-rules (default: community rules repo)",
+    )
     return parser
 
 
@@ -326,9 +338,29 @@ def _process(
     playlist_id: str | None = None,
     autonumber: int | None = None,
 ) -> int:
-    info = extract_info(url, http=http, **opts)
+    if args.browser_detect:
+        from .exceptions import ExtractorError
+        from .models import MediaInfo
+
+        try:
+            info = extract_info(url, http=http, **opts)
+        except ExtractorError:
+            info = MediaInfo(
+                id=url.rstrip("/").rsplit("/", 1)[-1] or "page",
+                title="Browser-detected media",
+                webpage_url=url,
+            )
+    else:
+        info = extract_info(url, http=http, **opts)
     if playlist_id:
         info.playlist_id = playlist_id
+
+    if args.browser_detect:
+        from .browser import detect_media
+
+        for fmt in detect_media(url, headers=dict(http.headers)):
+            if fmt.url not in {f.url for f in info.formats}:
+                info.formats.append(fmt)
 
     if args.match_title:
         if not re.search(args.match_title, info.title or "", re.I):
@@ -598,6 +630,21 @@ def main(argv: list[str] | None = None) -> int:
     if args.serve:
         from .bridge import serve
         return serve(host=args.host, port=args.port, token=args.token)
+    if args.update_rules:
+        from .rules_update import DEFAULT_RULES_URL, update_rules
+
+        try:
+            files = update_rules(
+                args.rules_url or DEFAULT_RULES_URL,
+                logger=lambda msg: print(f"nexdl: {msg}", file=sys.stderr),
+            )
+        except NexDLError as exc:
+            print(f"nexdl: error: {exc}", file=sys.stderr)
+            return 1
+        print(f"Installed {len(files)} rule(s)")
+        for path in files:
+            print(f"  {path}")
+        return 0
     # Apply config file values only for options not explicitly set on CLI.
     config = _load_config(args.config)
     if config:
