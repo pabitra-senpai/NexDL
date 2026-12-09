@@ -257,6 +257,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="disable bridge authentication (not recommended)",
     )
     parser.add_argument(
+        "--cors-origin", action="append", dest="cors_origins", default=None,
+        metavar="ORIGIN", help="allowed browser Origin for the bridge (repeatable)",
+    )
+    parser.add_argument(
         "--detect", action="store_true",
         help="list all detected media/embed URLs without downloading",
     )
@@ -641,6 +645,7 @@ def main(argv: list[str] | None = None) -> int:
             host=args.host, port=args.port, token=args.token,
             download_dir=args.download_dir,
             no_auth=args.no_auth,
+            cors_origins=args.cors_origins,
         )
     if args.update_rules:
         from .rules_update import DEFAULT_RULES_URL, update_rules

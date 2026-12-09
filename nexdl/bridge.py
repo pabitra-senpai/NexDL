@@ -90,11 +90,15 @@ class BridgeServer:
         token: str | None = None,
         verbose: bool = False,
         download_dir: str | None = None,
+        cors_origins: list[str] | None = None,
     ) -> None:
         self.host = host
         self.port = port
         self.token = token
         self.verbose = verbose
+        self.cors_origins = [
+            origin.rstrip("/") for origin in (cors_origins or []) if origin
+        ]
         # Remote callers may only write below this directory.
         self.download_dir = os.path.realpath(download_dir or os.getcwd())
         self.jobs: dict[str, Job] = {}
@@ -150,10 +154,41 @@ class BridgeServer:
         class Handler(BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
 
+            def _allowed_origin(self) -> str | None:
+                origin = self.headers.get("Origin")
+                if origin and origin.rstrip("/") in outer.cors_origins:
+                    return origin.rstrip("/")
+                return None
+
             def _cors(self) -> None:
-                self.send_header("Access-Control-Allow-Origin", "*")
+                origin = self._allowed_origin()
+                if not origin:
+                    return  # Never emit a wildcard CORS header.
+                self.send_header("Access-Control-Allow-Origin", origin)
                 self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
                 self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+                self.send_header("Vary", "Origin")
+
+            def _expected_hosts(self) -> set[str]:
+                names = {outer.host, "localhost", "127.0.0.1", "::1"}
+                hosts = {name for name in names}
+                for name in names:
+                    hosts.add(f"{name}:{outer.port}")
+                hosts.add(f"[{outer.host}]:{outer.port}")
+                hosts.add(f"[::1]:{outer.port}")
+                return {host.lower() for host in hosts}
+
+            def _check_headers(self) -> bool:
+                """Reject unexpected Host/Origin headers (DNS rebinding guard)."""
+                host = (self.headers.get("Host") or "").lower()
+                if host and host not in self._expected_hosts():
+                    self._send_json(403, {"error": "unexpected Host header"})
+                    return False
+                origin = self.headers.get("Origin")
+                if origin and origin.rstrip("/") not in outer.cors_origins:
+                    self._send_json(403, {"error": "origin not allowed"})
+                    return False
+                return True
 
             def _send_json(self, status: int, payload: Any) -> None:
                 body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -187,12 +222,14 @@ class BridgeServer:
                 return data
 
             def do_OPTIONS(self) -> None:  # noqa: N802
+                if not self._check_headers():
+                    return
                 self.send_response(204)
                 self._cors()
                 self.end_headers()
 
             def do_GET(self) -> None:  # noqa: N802
-                if not self._authorized():
+                if not self._check_headers() or not self._authorized():
                     return
                 parts = urllib.parse.urlsplit(self.path)
                 path = parts.path.rstrip("/") or "/"
@@ -218,7 +255,7 @@ class BridgeServer:
                     self._send_json(404, {"error": "not found"})
 
             def do_POST(self) -> None:  # noqa: N802
-                if not self._authorized():
+                if not self._check_headers() or not self._authorized():
                     return
                 path = urllib.parse.urlsplit(self.path).path.rstrip("/") or "/"
                 try:
@@ -406,12 +443,13 @@ def serve(
     verbose: bool = False,
     download_dir: str | None = None,
     no_auth: bool = False,
+    cors_origins: list[str] | None = None,
 ) -> int:
     """Run the bridge in the foreground until interrupted."""
     token = resolve_token(token, no_auth)
     server = BridgeServer(
         host=host, port=port, token=token, verbose=verbose,
-        download_dir=download_dir,
+        download_dir=download_dir, cors_origins=cors_origins,
     ).start()
     print(f"NexDL bridge listening on http://{host}:{server.port}")
     if token:

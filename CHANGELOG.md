@@ -8,6 +8,8 @@
 - Bridge (breaking): a random Bearer token is now generated and printed at
   startup when `--token` is omitted; pass `--no-auth` to restore anonymous
   access. Tokens are compared with `hmac.compare_digest`.
+- Bridge (breaking): CORS is opt-in via repeatable `--cors-origin`; the wildcard
+  origin is gone. Unexpected `Origin`/`Host` headers are rejected (403).
 
 ### Fixed
 - Unknown iframes now run the full detector chain: obfuscated JS decoding

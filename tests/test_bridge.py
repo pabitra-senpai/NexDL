@@ -126,13 +126,48 @@ class BridgeTests(unittest.TestCase):
         finally:
             server.stop()
 
-    def test_cors_preflight(self) -> None:
+    def test_cors_preflight_has_no_wildcard(self) -> None:
         req = urllib.request.Request(
             f"http://127.0.0.1:{self.server.port}/extract", method="OPTIONS"
         )
         with urllib.request.urlopen(req, timeout=5) as res:
             self.assertEqual(res.status, 204)
-            self.assertEqual(res.headers["Access-Control-Allow-Origin"], "*")
+            self.assertNotIn("Access-Control-Allow-Origin", res.headers)
+
+    def test_cors_allowlist_and_host_guard(self) -> None:
+        server = BridgeServer(
+            host="127.0.0.1", port=0, cors_origins=["https://app.example"]
+        ).start()
+        try:
+            def preflight(origin: str) -> urllib.error.HTTPError | Any:
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{server.port}/extract",
+                    method="OPTIONS", headers={"Origin": origin},
+                )
+                try:
+                    return urllib.request.urlopen(req, timeout=5)
+                except urllib.error.HTTPError as exc:
+                    return exc
+
+            allowed = preflight("https://app.example")
+            self.assertEqual(allowed.status, 204)
+            self.assertEqual(
+                allowed.headers["Access-Control-Allow-Origin"], "https://app.example"
+            )
+            allowed.close()
+            denied = preflight("https://evil.example")
+            self.assertEqual(denied.code, 403)
+            self.assertNotIn("Access-Control-Allow-Origin", denied.headers)
+
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{server.port}/health",
+                headers={"Host": "evil.example"},
+            )
+            with self.assertRaises(urllib.error.HTTPError) as caught:
+                urllib.request.urlopen(req, timeout=5)
+            self.assertEqual(caught.exception.code, 403)
+        finally:
+            server.stop()
 
 
 class BridgeTokenTests(unittest.TestCase):
