@@ -5,7 +5,6 @@ from __future__ import annotations
 import gzip
 import unittest
 import urllib.error
-import zlib
 from typing import Any
 from unittest.mock import patch
 

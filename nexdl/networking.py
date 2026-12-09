@@ -7,6 +7,7 @@ import http.cookiejar
 import ipaddress
 import json
 import random
+import re
 import socket
 import ssl
 import threading
@@ -73,7 +74,7 @@ class Response:
     def text(self, encoding: str | None = None) -> str:
         if encoding is None:
             ctype = self.headers.get("Content-Type", "")
-            match = __import__("re").search(r"charset\s*=\s*([-\w]+)", ctype, __import__("re").I)
+            match = re.search(r"charset\s*=\s*([-\w]+)", ctype, re.I)
             encoding = match.group(1) if match else "utf-8"
         try:
             return self.content.decode(encoding, errors="replace")
