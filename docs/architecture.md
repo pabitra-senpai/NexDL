@@ -20,7 +20,7 @@ URL -> get_extractor() -> InfoExtractor.extract() -> MediaInfo
 | `declarative.py` | JSON rules → extractor subclasses |
 | `playlist.py`, `search.py` | Flat entry discovery |
 | `cookies.py` | Browser cookie import, pure-Python AES-GCM |
-| `downloader.py` | Selectors, resumable HTTP, HLS/DASH, live recording, ffmpeg |
+| `downloader/` | `http.py` selectors/resumable HTTP, `hls.py`, `dash.py`, `postprocess.py`, live recording, ffmpeg |
 | `cli.py` | Command line front end |
 | `bridge.py` | JSON HTTP API for host apps |
 

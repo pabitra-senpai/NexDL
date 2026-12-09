@@ -43,11 +43,9 @@ PRINT_FIELDS = (
 )
 
 
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        prog="nexdl",
-        description="Extract metadata and download media from supported sites.",
-    )
+
+def _add_download_options(parser: argparse.ArgumentParser) -> None:
+    """Register the download option group."""
     parser.add_argument("url", nargs="?", help="page/video URL")
     parser.add_argument(
         "-f", "-F", "--format", dest="format", default="best",
@@ -124,6 +122,34 @@ def build_parser() -> argparse.ArgumentParser:
         "--list-extractors", action="store_true", help="print registered extractors and exit"
     )
     parser.add_argument(
+        "--limit-rate", default=None,
+        help="max download speed (e.g. 50K, 1M, 2G)",
+    )
+    parser.add_argument(
+        "--match-title", default=None,
+        help="only download if title matches this regex",
+    )
+    parser.add_argument(
+        "--reject-title", default=None,
+        help="skip download if title matches this regex",
+    )
+    parser.add_argument(
+        "--extract-audio", action="store_true", help="extract audio only with ffmpeg"
+    )
+    parser.add_argument(
+        "--audio-format", default="mp3", help="audio format for --extract-audio (default: mp3)"
+    )
+    parser.add_argument(
+        "--embed-subs", action="store_true", help="embed subtitles into the video with ffmpeg"
+    )
+    parser.add_argument(
+        "--split-chapters", action="store_true", help="split video into separate files by chapters"
+    )
+
+
+def _add_playlist_options(parser: argparse.ArgumentParser) -> None:
+    """Register the playlist option group."""
+    parser.add_argument(
         "--flat-playlist", action="store_true", help="list playlist entries without downloading"
     )
     parser.add_argument(
@@ -135,6 +161,21 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--no-playlist", action="store_true", help="ignore a playlist id in the URL"
     )
+    parser.add_argument(
+        "--playlist-start", type=int, default=1, help="first playlist entry (default: 1)"
+    )
+    parser.add_argument(
+        "--playlist-items",
+        default=None,
+        help="playlist items to download (e.g. 1,3,5-7)",
+    )
+    parser.add_argument(
+        "--playlist-reverse", action="store_true", help="reverse playlist order"
+    )
+
+
+def _add_network_options(parser: argparse.ArgumentParser) -> None:
+    """Register the network option group."""
     parser.add_argument(
         "--proxy", default=None, help="proxy URL for HTTP and HTTPS requests"
     )
@@ -158,18 +199,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="seconds to wait before each HTTP request (default: 0)",
     )
     parser.add_argument(
-        "--limit-rate", default=None,
-        help="max download speed (e.g. 50K, 1M, 2G)",
-    )
-    parser.add_argument(
-        "--match-title", default=None,
-        help="only download if title matches this regex",
-    )
-    parser.add_argument(
-        "--reject-title", default=None,
-        help="skip download if title matches this regex",
-    )
-    parser.add_argument(
         "--fragment-retries", type=int, default=2,
         help="number of retries for HLS/DASH segments (default: 2)",
     )
@@ -180,18 +209,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--live-poll", type=float, default=1.0,
         help="seconds between live playlist polls (default: 1.0)",
-    )
-    parser.add_argument(
-        "--extract-audio", action="store_true", help="extract audio only with ffmpeg"
-    )
-    parser.add_argument(
-        "--audio-format", default="mp3", help="audio format for --extract-audio (default: mp3)"
-    )
-    parser.add_argument(
-        "--embed-subs", action="store_true", help="embed subtitles into the video with ffmpeg"
-    )
-    parser.add_argument(
-        "--split-chapters", action="store_true", help="split video into separate files by chapters"
     )
     parser.add_argument(
         "--api-key", default=None, help="override the YouTube InnerTube API key"
@@ -207,17 +224,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="comma-separated host allowlist (subdomains included)",
     )
     parser.add_argument(
-        "--playlist-start", type=int, default=1, help="first playlist entry (default: 1)"
-    )
-    parser.add_argument(
-        "--playlist-items",
-        default=None,
-        help="playlist items to download (e.g. 1,3,5-7)",
-    )
-    parser.add_argument(
-        "--playlist-reverse", action="store_true", help="reverse playlist order"
-    )
-    parser.add_argument(
         "--timeout", type=float, default=20.0, help="network timeout in seconds"
     )
     parser.add_argument(
@@ -227,18 +233,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--no-verify", action="store_true", help="disable TLS verification"
     )
-    parser.add_argument(
-        "-q", "--quiet", action="store_true", help="suppress progress output"
-    )
-    parser.add_argument(
-        "--diagnostics", action="store_true",
-        help="print retry/plugin diagnostics to stderr at the end",
-    )
-    parser.add_argument("--version", action="version", version=f"nexdl {__version__}")
-    parser.add_argument(
-        "--config", default=None,
-        help="path to config file (default: ~/.config/nexdl/config.ini)",
-    )
+
+
+def _add_bridge_options(parser: argparse.ArgumentParser) -> None:
+    """Register the bridge option group."""
     parser.add_argument(
         "--serve", action="store_true",
         help="run a local JSON HTTP bridge for host apps",
@@ -268,6 +266,22 @@ def build_parser() -> argparse.ArgumentParser:
         "--allowed-hosts", default=None,
         help="comma-separated hosts the bridge may fetch (default: all public hosts)",
     )
+
+
+def _add_diagnostics_options(parser: argparse.ArgumentParser) -> None:
+    """Register the diagnostics option group."""
+    parser.add_argument(
+        "-q", "--quiet", action="store_true", help="suppress progress output"
+    )
+    parser.add_argument(
+        "--diagnostics", action="store_true",
+        help="print retry/plugin diagnostics to stderr at the end",
+    )
+    parser.add_argument("--version", action="version", version=f"nexdl {__version__}")
+    parser.add_argument(
+        "--config", default=None,
+        help="path to config file (default: ~/.config/nexdl/config.ini)",
+    )
     parser.add_argument(
         "--detect", action="store_true",
         help="list all detected media/embed URLs without downloading",
@@ -292,10 +306,18 @@ def build_parser() -> argparse.ArgumentParser:
         "--update-rules", action="store_true",
         help="download community declarative rules and exit",
     )
-    parser.add_argument(
-        "--rules-url", default=None,
-        help="base URL for --update-rules (default: community rules repo)",
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="nexdl",
+        description="Extract metadata and download media from supported sites.",
     )
+    _add_download_options(parser)
+    _add_playlist_options(parser)
+    _add_network_options(parser)
+    _add_bridge_options(parser)
+    _add_diagnostics_options(parser)
     return parser
 
 

@@ -24,7 +24,8 @@ nexdl/
   playlist.py      YouTube playlist/channel discovery (flat entries)
   declarative.py   JSON rules -> InfoExtractor subclasses (dotted JSON paths)
   extractors/rules/  *.json rule files (underscore-prefixed files ignored)
-  downloader.py    format selector (with fallback), resumable HTTP, bounded-parallel HLS/DASH segments, decrypt callback, ffmpeg merge, subtitles, sidecars, post-processing
+  downloader/      package: http.py (selectors + resumable HTTP), hls.py, dash.py,
+                   postprocess.py (ffmpeg merge, subtitles, sidecars)
   cli.py           command line front end
 ```
 
@@ -81,7 +82,7 @@ by advertising their class under the `nexdl.extractors` entry-point group;
   platform channel / REST bridge.
 - **Resumable downloads** — `.part` files plus HTTP Range where supported.
 - **HLS/DASH segmentation** — `utils.py` resolves segment URLs, init segments
-  and byte ranges; `downloader.py` fetches them with our headers and uses
+  and byte ranges; `downloader/` fetches them with our headers and uses
   ffmpeg only when separate audio/video streams must be merged.
 - **Entry-point plugins** — third-party extractors register via
   `nexdl.extractors`; the registry is assembled at import time and

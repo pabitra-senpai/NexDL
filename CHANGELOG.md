@@ -3,6 +3,9 @@
 ## Unreleased
 
 ### Changed
+- Internal: `downloader.py` split into a `downloader/` package (http, hls, dash,
+  postprocess); `Downloader` and `select_formats` imports are unchanged. CLI
+  option registration is grouped into helper functions. No behavior change.
 - HLS/DASH segment fetches now reuse one connection per host per thread when
   using a plain `HttpClient` (no proxy/cookies); benchmark in
   `examples/bench_connection_reuse.py` shows ~5x faster local segment fetches.
