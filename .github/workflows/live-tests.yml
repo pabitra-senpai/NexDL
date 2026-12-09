@@ -1,0 +1,64 @@
+name: live-tests
+
+# Weekly opt-in smoke tests against real sites. Advisory only: failures never
+# block pull requests, but a scheduled failure opens an issue for triage.
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"  # Mondays 06:17 UTC
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  live-smoke:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Run live smoke tests (non-blocking)
+        id: live
+        continue-on-error: true
+        run: |
+          set +e
+          NEXDL_LIVE_TESTS=1 python3 -m unittest tests.test_live_smoke -v 2>&1 | tee live-tests.log
+          echo "status=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
+          exit 0
+      - name: Summarize result
+        run: |
+          {
+            echo '### Live smoke tests'
+            echo '```'
+            tail -40 live-tests.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Open issue on scheduled failure
+        if: github.event_name != 'pull_request' && steps.live.outputs.status != '0'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const log = fs.readFileSync('live-tests.log', 'utf8').slice(-4000);
+            const title = `Live extractor smoke test failed (${new Date().toISOString().slice(0, 10)})`;
+            const body = [
+              'The scheduled NexDL live smoke test failed. Check the extractor',
+              'and the sites it depends on before the next release.',
+              '',
+              '```',
+              log,
+              '```',
+            ].join('\n');
+            await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title,
+              body,
+              labels: ['live-tests'],
+            });
