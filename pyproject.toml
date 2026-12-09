@@ -52,5 +52,21 @@ nexdl = ["py.typed", "extractors/rules/*.json"]
 start-dir = "tests"
 
 [tool.ruff.lint]
-# Real bug classes only; style/import-order rules are not enforced here.
-select = ["E9", "F63", "F7", "F82"]
+# Broader rule set: pyflakes, pycodestyle, bugbear, pyupgrade, simplify, isort.
+select = ["E", "F", "B", "UP", "SIM", "I"]
+ignore = [
+  "E501",   # long lines are wrapped by hand where it aids readability
+  "B008",   # argparse/dataclass-style defaults are intentional
+  "I001",   # import order is kept grouped by purpose, not alphabetically
+  "SIM102", # nested conditions are kept explicit for readability
+  "SIM105", # contextlib.suppress would hide error paths
+  "SIM108", # explicit if/else is clearer than a conditional expression
+  "SIM117", # nested with-statements are kept for clarity
+  "SIM118", # explicit .keys() iteration documents intent
+  "UP015",  # explicit open() modes are intentional
+  "UP032",  # some f-strings are kept for consistency with surrounding code
+  "UP038",  # tuple isinstance checks stay compatible with Python 3.10
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["nexdl"]
