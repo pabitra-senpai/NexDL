@@ -10,6 +10,8 @@
   access. Tokens are compared with `hmac.compare_digest`.
 - Bridge (breaking): CORS is opt-in via repeatable `--cors-origin`; the wildcard
   origin is gone. Unexpected `Origin`/`Host` headers are rejected (403).
+- Bridge (breaking): binding to a non-loopback host now warns and refuses to
+  start unless a token is configured (`--no-auth` is rejected).
 
 ### Fixed
 - Unknown iframes now run the full detector chain: obfuscated JS decoding

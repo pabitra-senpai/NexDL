@@ -149,6 +149,11 @@ class BridgeServer:
 
     # ---- lifecycle ------------------------------------------------------
     def start(self) -> "BridgeServer":
+        if not is_loopback_host(self.host) and not self.token:
+            raise ValueError(
+                "Refusing to bind the bridge to a non-loopback host without a token; "
+                "pass token=... or use --no-auth explicitly"
+            )
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -420,6 +425,11 @@ class BridgeServer:
                 job.state = "cancelled" if job.cancel.is_set() else "error"
 
 
+def is_loopback_host(host: str) -> bool:
+    """True for bind addresses that are restricted to the local machine."""
+    return host.strip("[]").lower() in {"127.0.0.1", "::1", "localhost"}
+
+
 def resolve_token(token: str | None, no_auth: bool = False) -> str | None:
     """Return the bridge token, generating one unless auth is disabled."""
     if no_auth:
@@ -446,6 +456,19 @@ def serve(
     cors_origins: list[str] | None = None,
 ) -> int:
     """Run the bridge in the foreground until interrupted."""
+    if not is_loopback_host(host):
+        print(
+            f"WARNING: NexDL bridge binding to {host} makes the API reachable "
+            "from other machines; use a token and a trusted network.",
+            file=sys.stderr,
+        )
+        if no_auth:
+            print(
+                "ERROR: refusing to bind a non-loopback host without a token; "
+                "remove --no-auth or set --token.",
+                file=sys.stderr,
+            )
+            return 2
     token = resolve_token(token, no_auth)
     server = BridgeServer(
         host=host, port=port, token=token, verbose=verbose,

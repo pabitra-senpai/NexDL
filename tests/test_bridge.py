@@ -12,7 +12,7 @@ import urllib.request
 from typing import Any
 from unittest.mock import patch
 
-from nexdl.bridge import BridgeServer, resolve_token
+from nexdl.bridge import BridgeServer, is_loopback_host, resolve_token, serve
 from nexdl.cli import build_parser
 from nexdl.models import Format, MediaInfo
 
@@ -188,6 +188,15 @@ class BridgeTokenTests(unittest.TestCase):
     def test_cli_flags(self) -> None:
         args = build_parser().parse_args(["--serve", "--no-auth", "--token", "t"])
         self.assertTrue(args.no_auth)
+
+    def test_non_loopback_requires_token(self) -> None:
+        self.assertTrue(is_loopback_host("localhost"))
+        self.assertFalse(is_loopback_host("0.0.0.0"))
+        with self.assertRaises(ValueError):
+            BridgeServer(host="0.0.0.0", port=0).start()
+        with patch("builtins.print") as printer:
+            self.assertEqual(serve(host="0.0.0.0", port=0, no_auth=True), 2)
+        self.assertTrue(any("WARNING" in str(c) for c in printer.call_args_list))
 
 
 class _RecordingDownloader:
