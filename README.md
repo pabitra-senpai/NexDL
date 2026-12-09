@@ -12,7 +12,7 @@
 <p align="center">
   <a href="https://pypi.org/project/nexdl/"><img alt="PyPI version" src="https://img.shields.io/pypi/v/nexdl.svg"></a>
   <a href="https://pypi.org/project/nexdl/"><img alt="Python versions" src="https://img.shields.io/pypi/pyversions/nexdl.svg"></a>
-  <a href="https://pypi.org/project/nexdl/"><img alt="PyPI downloads" src="https://img.shields.io/pypi/dm/nexdl.svg"></a>
+  <a href="https://github.com/pabitra-senpai/NexDL"><img alt="GitHub stars" src="https://img.shields.io/github/stars/pabitra-senpai/NexDL.svg"></a>
   <a href="https://pabitra-senpai.github.io/NexDL/"><img alt="docs" src="https://img.shields.io/badge/docs-mkdocs-blue.svg"></a>
   <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-GPL--3.0--or--later-green.svg"></a>
   <a href="pyproject.toml"><img alt="runtime dependencies" src="https://img.shields.io/badge/runtime%20deps-0-brightgreen.svg"></a>
@@ -29,7 +29,8 @@
 
 | Badge | Meaning | Source of truth |
 |---|---|---|
-| `version` / `pyversions` / `downloads` (dynamic) | Package metadata from PyPI | [PyPI](https://pypi.org/project/nexdl/) |
+| `version` / `pyversions` (dynamic) | Package metadata from PyPI | [PyPI](https://pypi.org/project/nexdl/) |
+| `stars` (dynamic) | GitHub stargazers | [Repository](https://github.com/pabitra-senpai/NexDL) |
 | `docs` | MkDocs API reference | [Docs site](https://pabitra-senpai.github.io/NexDL/) · [`mkdocs.yml`](mkdocs.yml) |
 | `license GPL-3.0-or-later` | Copyleft license; embedding in another project has obligations | [`LICENSE`](LICENSE) |
 | `runtime deps 0` | Only the Python standard library is imported at runtime | [`pyproject.toml`](pyproject.toml) |

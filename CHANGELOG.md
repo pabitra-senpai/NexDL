@@ -37,6 +37,9 @@
   default; optional `--allowed-hosts` restricts which hosts may be fetched.
 
 ### Fixed
+- README no longer shows a broken PyPI downloads badge (shields.io reports
+  "package not found" when PyPI has no download statistics); it now uses a
+  working GitHub stars badge.
 - Type annotations tightened across cookie/browser/generic/CLI code; mypy is
   now a blocking CI check, and Ruff checks a broader rule set.
 - README/CONTRIBUTING stale facts corrected; YouTube's built-in key is now
