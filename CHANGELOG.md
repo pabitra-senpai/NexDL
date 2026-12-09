@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1 — 2026-12-09
+
+### Fixed
+- README logo now uses an absolute raw GitHub URL so it renders on PyPI.
+
 ## 0.3.0 — 2026-12-09
 
 ### Added

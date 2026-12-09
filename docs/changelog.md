@@ -3,6 +3,10 @@
 The full history lives in the repository's
 [CHANGELOG.md](https://github.com/pabitra-senpai/NexDL/blob/main/CHANGELOG.md).
 
+## 0.3.1
+
+Patch release: README logo uses an absolute URL so it renders on PyPI.
+
 ## 0.3.0
 
 **Major feature release.** Highlights:

@@ -309,7 +309,7 @@ class YoutubeFallbackTests(unittest.TestCase):
 
 class HygieneTests(unittest.TestCase):
     def test_version_and_typed_marker(self) -> None:
-        self.assertEqual(__version__, "0.3.0")
+        self.assertEqual(__version__, "0.3.1")
         import nexdl
 
         marker = os.path.join(os.path.dirname(nexdl.__file__), "py.typed")

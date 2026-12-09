@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/nexdl-logo.png" alt="NexDL" width="720">
+  <img src="https://raw.githubusercontent.com/pabitra-senpai/NexDL/main/assets/nexdl-logo.png" alt="NexDL" width="720">
 </p>
 
 <h1 align="center">NexDL</h1>
