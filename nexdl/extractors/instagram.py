@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import html
-import re
 from typing import Any, Match
 
 from ..exceptions import ExtractorError
 from ..models import Format, MediaInfo
-from ..utils import int_or_none, parse_duration, parse_iso_timestamp, str_or_none, url_or_none
+from ..utils import int_or_none, parse_iso_timestamp, str_or_none, url_or_none
 from .common import InfoExtractor
 
 _API_INFO = "https://www.instagram.com/api/v1/media/{id}/info/"

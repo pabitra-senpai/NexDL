@@ -13,7 +13,7 @@ from typing import Any, Iterator
 from .exceptions import ExtractorError
 from .extractors.youtube import _CLIENTS, _FALLBACK_KEY
 from .networking import HttpClient
-from .playlist import _title_of, _walk
+from .playlist import _title_of
 from .utils import str_or_none
 
 # ytsearch:query  /  ytsearch10:query (limit)  /  ytmixed: / ytchannel:

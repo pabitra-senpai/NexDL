@@ -6,7 +6,6 @@ import base64
 import json
 import unittest
 from typing import Any
-from unittest.mock import patch
 
 from nexdl.extractors.generic import GenericIE
 from tests.fakes import FakeHttpClient

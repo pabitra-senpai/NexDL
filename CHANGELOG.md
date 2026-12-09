@@ -3,6 +3,10 @@
 ## Unreleased
 
 ### Added
+- CLI flags: `--download-dir`, `--no-auth`, `--cors-origin`, `--allowed-hosts`
+  and `--retries` for bridge limits and network tuning.
+- CI: coverage summary on Python 3.13 and a weekly, non-blocking live smoke
+  workflow that opens an issue when a scheduled extractor test fails.
 - Docs site: generated Supported sites page, Troubleshooting/FAQ, Legal
   disclaimer and a bridge Security section.
 
@@ -15,6 +19,7 @@
   `examples/bench_connection_reuse.py` shows ~5x faster local segment fetches.
 - HTTP retries now use exponential backoff with jitter (capped at 30 seconds),
   still honouring `Retry-After`; the count is configurable via `--retries`.
+- `data/sites.json` no longer lists dead services or adult/piracy targets.
 
 ### Security
 - HTTP responses are capped at 32 MiB by default (`HttpClient.max_bytes`), with
@@ -33,7 +38,9 @@
 
 ### Fixed
 - Type annotations tightened across cookie/browser/generic/CLI code; mypy is
-  now a blocking CI check.
+  now a blocking CI check, and Ruff checks a broader rule set.
+- README/CONTRIBUTING stale facts corrected; YouTube's built-in key is now
+  documented as the public web-client key (not a private secret).
 - Downloader no longer swallows unrelated programming errors with broad
   `except Exception` blocks; unavoidable callback failures are logged.
 - Unknown iframes now run the full detector chain: obfuscated JS decoding

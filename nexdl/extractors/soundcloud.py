@@ -8,7 +8,7 @@ from typing import Any, Match
 
 from ..exceptions import ExtractorError
 from ..models import Format, MediaInfo
-from ..utils import determine_ext, int_or_none, str_or_none
+from ..utils import determine_ext, str_or_none
 from .common import InfoExtractor
 
 

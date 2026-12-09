@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import unittest
-from typing import Any
 
 from nexdl.declarative import get_values, load_rules, make_extractor
 from nexdl.exceptions import ExtractorError

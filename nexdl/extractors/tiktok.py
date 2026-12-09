@@ -9,7 +9,7 @@ from typing import Any, Match
 
 from ..exceptions import ExtractorError
 from ..models import Format, MediaInfo
-from ..utils import int_or_none, parse_duration, str_or_none, url_or_none
+from ..utils import int_or_none, str_or_none, url_or_none
 from .common import InfoExtractor
 
 _DETAIL = "https://www.tiktok.com/api/item/detail/?itemId={id}&aid=1988"

@@ -14,9 +14,9 @@ import json
 import re
 import urllib.parse
 from importlib import resources
-from typing import Any, Iterable, Iterator
+from typing import Any, Iterator
 
-from .exceptions import ExtractorError, UnsupportedURL
+from .exceptions import ExtractorError
 from .extractors.common import InfoExtractor
 from .models import Format, MediaInfo
 from .utils import (

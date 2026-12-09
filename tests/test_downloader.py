@@ -9,7 +9,6 @@ from nexdl.models import Format, MediaInfo
 from nexdl.networking import HttpClient, StreamResponse
 from nexdl.utils import parse_duration, parse_m3u8_master, parse_mpd, sanitize_filename
 
-from tests.fakes import FakeHttpClient
 
 
 class _FakeStream(StreamResponse):

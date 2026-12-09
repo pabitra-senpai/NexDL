@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from typing import Any
 
-from nexdl.cookies import _AES, cbc_decrypt
+from nexdl.cookies import _AES
 from nexdl.downloader import Downloader
 from nexdl.models import Format, MediaInfo
 from nexdl.networking import Response, StreamResponse

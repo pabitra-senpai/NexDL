@@ -14,7 +14,6 @@ import hashlib
 import hmac
 import http.cookiejar
 import os
-import platform
 import sqlite3
 import subprocess
 import sys

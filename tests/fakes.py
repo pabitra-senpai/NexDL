@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
-from nexdl.networking import HttpClient, Response
+from nexdl.networking import HttpClient
 
 
 class FakeHttpClient(HttpClient):

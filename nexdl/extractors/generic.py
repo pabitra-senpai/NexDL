@@ -22,7 +22,6 @@ from ..models import Format, MediaInfo
 from ..utils import (
     determine_ext,
     parse_m3u8_master,
-    str_or_none,
     url_or_none,
 )
 from .common import InfoExtractor
