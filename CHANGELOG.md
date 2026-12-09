@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Hardened generic media detection: obfuscated JS decoding (eval packers,
+  `atob`, `\\x`/`\\u` escapes, URL-encoded JSON), JS-discovered API endpoint
+  following, recursive inline JSON blob parsing (`__NEXT_DATA__`,
+  `__INITIAL_STATE__`), unknown iframe recursion with Referer, auto re-extraction
+  of known embeds, default Referer/Origin headers, URL validation and scoring.
+- CLI `--detect`, `--validate`, `--no-follow-embeds`, `--cookie-string`.
+- Default pure-Python AES-128-CBC HLS decryption (key fetched from playlist URI).
+- Clear DRM (Widevine/PlayReady/FairPlay/SAMPLE-AES) and ffmpeg-missing messages.
+
 ## 0.3.1 — 2026-12-09
 
 ### Fixed

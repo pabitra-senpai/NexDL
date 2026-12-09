@@ -8,6 +8,7 @@ import os
 import re
 import sys
 import threading
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from http import cookiejar as _cookiejar
@@ -247,6 +248,22 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--token", default=None, help="optional Bearer token for the bridge"
     )
+    parser.add_argument(
+        "--detect", action="store_true",
+        help="list all detected media/embed URLs without downloading",
+    )
+    parser.add_argument(
+        "--validate", action="store_true",
+        help="verify candidate URLs with HEAD before downloading",
+    )
+    parser.add_argument(
+        "--no-follow-embeds", action="store_true",
+        help="do not automatically re-extract known embedded players",
+    )
+    parser.add_argument(
+        "--cookie-string", default=None,
+        help="Netscape-style cookie string pasted from browser DevTools",
+    )
     return parser
 
 
@@ -319,6 +336,19 @@ def _process(
     if args.reject_title:
         if re.search(args.reject_title, info.title or "", re.I):
             return 0
+
+    if args.detect:
+        print(f"# {info.extractor or 'media'} | {info.title}")
+        for fmt in info.formats:
+            source = fmt.source or "-"
+            extra = f" {fmt.height}p" if fmt.height else ""
+            print(f"{source}\t{fmt.ext}{extra}\t{fmt.url}")
+        for lang, tracks in (info.subtitles or {}).items():
+            for track in tracks:
+                print(f"subtitle:{lang}\t{track.get('ext', 'vtt')}\t{track.get('url')}")
+        for embed in (info.embed_urls or []):
+            print(f"embed\thtml\t{embed}")
+        return 0
 
     if args.print_field:
         value = _field_value(info, args.print_field, args.format)
@@ -642,6 +672,30 @@ def main(argv: list[str] | None = None) -> int:
                     key, separator, value = item.partition(":")
                     if separator:
                         client.headers[key.strip()] = value.strip()
+            if args.cookie_string:
+                for pair in args.cookie_string.split(";"):
+                    name, separator, value = pair.strip().partition("=")
+                    if not separator or not name:
+                        continue
+                    cookie = _cookiejar.Cookie(
+                        version=0, name=name, value=value, port=None,
+                        port_specified=False, domain="", domain_specified=False,
+                        domain_initial_dot=False, path="/", path_specified=True,
+                        secure=False, expires=None, discard=True, comment=None,
+                        comment_url=None, rest={}, rfc2109=False,
+                    )
+                    if jar is None:
+                        jar = _cookiejar.CookieJar()
+                    jar.set_cookie(cookie)
+                # Rebuild the opener now that cookies exist.
+                if jar is not None:
+                    handlers = [urllib.request.HTTPCookieProcessor(jar)]
+                    if proxies:
+                        handlers.append(urllib.request.ProxyHandler(proxies))
+                    handlers.append(
+                        urllib.request.HTTPSHandler(context=client._ssl_context)
+                    )
+                    client._opener = urllib.request.build_opener(*handlers)
             if cookie_notes and client.diagnostics is not None:
                 client.diagnostics.extend(cookie_notes)
             return client
@@ -664,6 +718,10 @@ def main(argv: list[str] | None = None) -> int:
             opts["api_key"] = args.api_key
         if args.allow_hosts:
             opts["allowed_hosts"] = args.allow_hosts.split(",")
+        if args.validate:
+            opts["validate_urls"] = True
+        if args.no_follow_embeds:
+            opts["follow_embeds"] = False
 
         archive = _Archive(args.download_archive) if args.download_archive else None
         if archive is not None:

@@ -248,7 +248,9 @@ class EncryptedHlsTests(unittest.TestCase):
                 self.assertEqual(handle.read(), b"`cb")
             self.assertEqual(seen[0]["URI"], "https://example.com/key.bin")
 
-            with self.assertRaisesRegex(DownloadError, "decrypt_segment"):
+            with self.assertRaisesRegex(
+                DownloadError, "decrypt_segment|AES-128|decryption"
+            ):
                 Downloader(http=self._Client(), ffmpeg=None).download(
                     info, os.path.join(tmp, "reject.mp4")
                 )

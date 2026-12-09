@@ -58,6 +58,21 @@ def _make_sbox() -> bytes:
 
 _SBOX = _make_sbox()
 assert len(_SBOX) == 256 and _SBOX[0] == 0x63 and _SBOX[255] == 0x16
+_INV_SBOX = bytearray(256)
+for _i, _v in enumerate(_SBOX):
+    _INV_SBOX[_v] = _i
+_INV_SBOX = bytes(_INV_SBOX)
+
+
+def _gmul(a: int, b: int) -> int:
+    """Multiply two GF(2^8) elements."""
+    result = 0
+    for _ in range(8):
+        if b & 1:
+            result ^= a
+        a = ((a << 1) ^ 0x1B) & 0xFF if a & 0x80 else (a << 1) & 0xFF
+        b >>= 1
+    return result
 
 
 def _xtime(value: int) -> int:
@@ -93,6 +108,32 @@ class _AES:
     def __init__(self, key: bytes) -> None:
         self.round_keys = _expand_key(key)
         self.rounds = len(self.round_keys) - 1
+
+    def decrypt_block(self, block: bytes) -> bytes:
+        """Decrypt one AES block (inverse of :meth:`encrypt_block`)."""
+        keys = self.round_keys
+        rounds = self.rounds
+        state = list(block)
+        for i in range(16):
+            state[i] ^= keys[rounds][i]
+        for rnd in range(rounds - 1, 0, -1):
+            # Inverse ShiftRows: row r shifted right by r.
+            state = [state[4 * ((c - r) % 4) + r] for c in range(4) for r in range(4)]
+            state = [_INV_SBOX[b] for b in state]
+            for i in range(16):
+                state[i] ^= keys[rnd][i]
+            for c in range(4):
+                i = 4 * c
+                a0, a1, a2, a3 = state[i], state[i + 1], state[i + 2], state[i + 3]
+                state[i] = _gmul(a0, 14) ^ _gmul(a1, 11) ^ _gmul(a2, 13) ^ _gmul(a3, 9)
+                state[i + 1] = _gmul(a0, 9) ^ _gmul(a1, 14) ^ _gmul(a2, 11) ^ _gmul(a3, 13)
+                state[i + 2] = _gmul(a0, 13) ^ _gmul(a1, 9) ^ _gmul(a2, 14) ^ _gmul(a3, 11)
+                state[i + 3] = _gmul(a0, 11) ^ _gmul(a1, 13) ^ _gmul(a2, 9) ^ _gmul(a3, 14)
+        state = [state[4 * ((c - r) % 4) + r] for c in range(4) for r in range(4)]
+        state = [_INV_SBOX[b] for b in state]
+        for i in range(16):
+            state[i] ^= keys[0][i]
+        return bytes(state)
 
     def encrypt_block(self, block: bytes) -> bytes:
         state = list(block)
@@ -170,6 +211,29 @@ def _gcm_decrypt(key: bytes, nonce: bytes, payload: bytes, aad: bytes = b"") -> 
     if not hmac.compare_digest(expected, tag):
         raise ValueError("GCM authentication failed")
     return bytes(plain)
+
+
+def cbc_decrypt(key: bytes, iv: bytes, data: bytes) -> bytes:
+    """Decrypt AES-128-CBC (used by plain AES-128 HLS streams)."""
+    if len(key) not in (16, 24, 32) or len(iv) != 16:
+        raise ValueError("CBC needs a 16/24/32-byte key and 16-byte IV")
+    if not data or len(data) % 16:
+        raise ValueError("CBC ciphertext length must be a multiple of 16")
+    cipher = _AES(key)
+    previous = iv
+    output = bytearray()
+    for offset in range(0, len(data), 16):
+        block = data[offset : offset + 16]
+        plain = bytearray(a ^ b for a, b in zip(cipher.decrypt_block(block), previous))
+        # PKCS#7 padding on the final block.
+        if offset + 16 == len(data):
+            pad = plain[-1]
+            if 1 <= pad <= 16 and plain[-pad:] == bytes([pad]) * pad:
+                output.extend(plain[:-pad])
+                break
+        output.extend(plain)
+        previous = block
+    return bytes(output)
 
 
 # ---------------------------------------------------------------------------

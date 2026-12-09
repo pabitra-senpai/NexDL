@@ -65,9 +65,16 @@
 - **Resumable downloads** — `.part` files with HTTP Range where supported.
 - **Subtitles & post-processing** — VTT tracks, ffmpeg-based embed/merge,
   metadata, thumbnails, audio extraction and chapter splitting.
+- **Deep generic detection** — decodes obfuscated JS (`eval` packers, `atob`,
+  `\\x` escapes, URL-encoded JSON), follows JS-discovered API endpoints and
+  unknown iframes recursively, parses big inline JSON blobs (`__NEXT_DATA__`,
+  `__INITIAL_STATE__`), auto re-extracts known embeds, and sends Referer/Origin
+  headers. Use `--detect` to list everything found, `--validate` to HEAD-check.
 - **HLS & DASH in pure Python** — segment URLs, init segments and byte ranges
-  are resolved locally; ffmpeg is used only for remuxing/merging. Encrypted HLS
-  needs a caller-supplied decrypt callback — no keys are bundled.
+  are resolved locally; ffmpeg is used only for remuxing/merging. Plain
+  **AES-128 HLS** is decrypted automatically with a built-in pure-Python CBC
+  implementation; keys are fetched from the playlist URI (none bundled).
+  SAMPLE-AES/DRM is reported clearly and never bypassed.
 - **No bundled secrets** — no private API keys, signing secrets or token
   generators are shipped.
 
@@ -168,6 +175,10 @@ po-token = <your-po-token>
 nexdl --info "https://www.youtube.com/watch?v=..."
 nexdl --list-formats "https://www.tiktok.com/@user/video/..."
 nexdl --dump-json "https://vimeo.com/123456789"
+
+# detect every media/embed URL on an unknown page without downloading
+nexdl --detect "https://some-site.com/post"
+nexdl --detect --validate "https://some-site.com/post"
 
 # download the best playable (muxed) format
 nexdl -f best -o "%(title)s-%(id)s.%(ext)s" "URL"
@@ -278,6 +289,10 @@ platform channel or REST bridge. All `timestamp` values are Unix seconds.
 | `--cookies` | — | Netscape-format cookie file |
 | `--cookies-from-browser` | — | Import cookies from `firefox`/`chrome`/`chromium`/`brave`/`edge` |
 | `--browser-profile` | — | Profile name for `--cookies-from-browser` |
+| `--cookie-string` | — | Paste cookies from DevTools (`name=val; ...`) |
+| `--detect` | off | List all detected media/embed/subtitle URLs without downloading |
+| `--validate` | off | Verify candidate URLs with HEAD before downloading |
+| `--no-follow-embeds` | off | Do not auto re-extract known embedded players |
 | `--add-headers` | — | Extra `KEY:VALUE` header (repeatable) |
 | `--sleep-requests` | `0.0` | Seconds to wait before each HTTP request |
 | `--limit-rate` | — | Max download speed (e.g. `50K`, `1M`, `2G`) |

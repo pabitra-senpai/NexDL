@@ -164,6 +164,8 @@ class Downloader:
         self.cancel_check = cancel_check
         self.segment_retries = max(0, segment_retries)
         self.decrypt_segment = decrypt_segment
+        self.hls_key: bytes | None = None
+        self.hls_iv: bytes | None = None
         self.limit_rate = limit_rate
         self.live_duration = live_duration
         self.live_poll = max(0.1, live_poll)
@@ -242,16 +244,48 @@ class Downloader:
         key = segment.get("key")
         if not key:
             return data
-        if self.decrypt_segment is None:
-            raise DownloadError(
-                "Encrypted HLS needs decrypt_segment(data, key_attrs) -> bytes"
-            )
-        try:
-            return self.decrypt_segment(data, key) or b""
-        except DownloadError:
-            raise
-        except Exception as exc:
-            raise DownloadError(f"Segment decryption failed: {exc}") from exc
+        if self.decrypt_segment is not None:
+            try:
+                return self.decrypt_segment(data, key) or b""
+            except DownloadError:
+                raise
+            except Exception as exc:
+                raise DownloadError(f"Segment decryption failed: {exc}") from exc
+        # Default AES-128-CBC support for plain (non-DRM) HLS streams.
+        method = str(key.get("METHOD", "")).upper()
+        if method == "AES-128":
+            try:
+                from .cookies import cbc_decrypt
+
+                raw_key = self.hls_key
+                if raw_key is None:
+                    uri = key.get("URI")
+                    if not uri:
+                        raise DownloadError("AES-128 key tag has no URI")
+                    raw_key = self.http.get(uri).content
+                    if len(raw_key) not in (16, 24, 32):
+                        raise DownloadError("Invalid AES key length")
+                    self.hls_key = raw_key
+                iv = self.hls_iv
+                if iv is None:
+                    raw_iv = key.get("IV")
+                    if raw_iv:
+                        text = str(raw_iv).lower().removeprefix("0x")
+                        iv = bytes.fromhex(text)
+                    else:
+                        # Media Sequence number is the default IV for HLS.
+                        iv = int(key.get("_sequence", 0)).to_bytes(16, "big")
+                    if len(iv) != 16:
+                        raise DownloadError("Invalid AES IV length")
+                    self.hls_iv = iv
+                return cbc_decrypt(raw_key, iv, data)
+            except DownloadError:
+                raise
+            except Exception as exc:
+                raise DownloadError(f"AES-128 segment decryption failed: {exc}") from exc
+        raise DownloadError(
+            "Encrypted HLS needs decrypt_segment(data, key_attrs) -> bytes"
+        )
 
     def download(
         self,
@@ -623,7 +657,12 @@ class Downloader:
         autonumber: int | None = None,
     ) -> str:
         if not self.ffmpeg or not shutil.which(self.ffmpeg):
-            raise MergeError("ffmpeg is required to merge separate video/audio formats")
+            raise MergeError(
+                "ffmpeg is required to merge separate video/audio formats. "
+                "Install it (e.g. 'pkg install ffmpeg' on Termux, "
+                "'apt install ffmpeg' on Debian/Ubuntu, 'brew install ffmpeg' on macOS) "
+                "or use --no-merge to keep streams separate."
+            )
         video, audio = formats
         if video.is_audio_only:
             video, audio = audio, video
@@ -778,6 +817,7 @@ class Downloader:
         pending_range: str | None = None
         pending_key: dict[str, str] | None = None
         pending_duration: float | None = None
+        sequence = 0
         last_offset = 0
         for line in text.splitlines():
             line = line.strip()
@@ -786,6 +826,9 @@ class Downloader:
             if line.startswith("#EXTINF:"):
                 match = re.match(r"#EXTINF:(\d+(?:\.\d+)?)", line)
                 pending_duration = float(match.group(1)) if match else None
+                continue
+            if line.startswith("#EXT-X-MEDIA-SEQUENCE"):
+                sequence = int((line.split(":", 1)[1] or "0").strip() or 0)
                 continue
             if line.startswith("#EXT-X-KEY"):
                 attrs = self._parse_key_attrs(line)
@@ -796,11 +839,13 @@ class Downloader:
                     if not attrs.get("URI"):
                         raise DownloadError("AES-128 key tag has no URI")
                     attrs["URI"] = urllib.parse.urljoin(url, attrs["URI"])
-                    if self.decrypt_segment is None:
-                        raise DownloadError(
-                            "Encrypted HLS needs decrypt_segment(data, key_attrs) -> bytes"
-                        )
+                    attrs["_sequence"] = str(sequence)
                     pending_key = attrs
+                elif method == "SAMPLE-AES":
+                    raise DownloadError(
+                        "SAMPLE-AES encrypted HLS is not supported "
+                        "(DRM-like); NexDL does not bypass DRM."
+                    )
                 else:
                     raise DownloadError(f"Unsupported HLS key method: {method}")
                 continue
@@ -1083,6 +1128,11 @@ class Downloader:
             master = self.http.get_text(fmt.url, headers=headers)
         except Exception as exc:
             raise DownloadError(f"Could not fetch HLS playlist: {exc}") from exc
+        if self.decrypt_segment is None and "SAMPLE-AES" in master.upper():
+            raise DownloadError(
+                "This HLS stream uses SAMPLE-AES encryption (DRM-like). "
+                "NexDL does not decrypt it."
+            )
 
         audio_renditions = [
             item for item in parse_m3u8_media(master, fmt.url)
@@ -1237,6 +1287,11 @@ class Downloader:
             manifest = self.http.get_text(fmt.url, headers=headers)
         except Exception as exc:
             raise DownloadError(f"Could not fetch DASH manifest: {exc}") from exc
+        if re.search(r"ContentProtection|Widevine|PlayReady|FairPlay", manifest, re.I):
+            raise DownloadError(
+                "This DASH stream is DRM-protected (Widevine/PlayReady/FairPlay). "
+                "NexDL does not decrypt or bypass DRM."
+            )
         entries = parse_mpd(manifest, fmt.url)
         if not entries:
             raise DownloadError("DASH manifest contains no representations")
