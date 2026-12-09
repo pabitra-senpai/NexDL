@@ -14,10 +14,13 @@
     {"name": "reddit", "hosts": ["reddit.com", "redd.it"], "method": "public .json endpoint"},
     {"name": "twitter", "hosts": ["twitter.com", "x.com"], "method": "syndication endpoint, public fallback"},
     {"name": "bluesky", "hosts": ["bsky.app"], "method": "public AT Protocol XRPC"},
+    {"name": "soundcloud", "hosts": ["soundcloud.com"], "method": "public oEmbed + widget stream URL"},
+    {"name": "twitch", "hosts": ["twitch.tv"], "method": "public GraphQL playbackURLs / clip qualities"},
+    {"name": "bilibili", "hosts": ["bilibili.com"], "method": "public view + playurl endpoints"},
     {"name": "generic", "hosts": ["any"], "method": "JSON-LD / og:video / <video> / direct media regex"}
   ],
   "observed_but_not_implemented": [
-    "animeflv.net", "ok.ru", "kwai.com", "snackvideo.com", "soundcloud.com",
+    "animeflv.net", "ok.ru", "kwai.com", "snackvideo.com",
     "spotify.com", "deezer.com", "tidal.com", "shazam.com",
     "pornhub.com", "xvideos.com", "xnxx.com", "xhamster.com", "redtube.com",
     "palcomp3.com", "mixdrop.ps", "egybest.com", "wecima.tv", "egybest.la"

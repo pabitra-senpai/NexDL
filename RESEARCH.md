@@ -42,6 +42,9 @@ and remuxes with ffmpeg when audio and video are separate.
 - Vimeo: `https://player.vimeo.com/video/<id>` / config JSON
 - Facebook: `https://www.facebook.com/api/graphql`, `m.facebook.com` DASH manifests
 - Bluesky: `https://public.api.bsky.app/xrpc/app.bsky.feed.getPostThread`
+- SoundCloud: `https://soundcloud.com/oembed`, `https://w.soundcloud.com/player/`
+- Twitch: `https://gql.twitch.tv/gql` (public web client-id)
+- Bilibili: `https://api.bilibili.com/x/web-interface/view`, `/x/player/playurl`
 
 NexDL never calls third-party "extract for me" proxy services by default; it
 fetches only the public endpoints above. The optional Twitter/X fallback

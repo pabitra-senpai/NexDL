@@ -366,6 +366,9 @@ except NexDLError as exc:
 | `reddit` | `reddit.com`, `redd.it` | Public `.json` endpoint |
 | `twitter` | `twitter.com`, `x.com` | Syndication endpoint, opt-in fallback |
 | `bluesky` | `bsky.app` | AT Protocol XRPC |
+| `soundcloud` | `soundcloud.com` | public oEmbed + widget stream URL |
+| `twitch` | `twitch.tv` | public GraphQL VOD/clip playback URLs |
+| `bilibili` | `bilibili.com` | public view + playurl endpoints |
 | `generic` | any | JSON-LD, `og:video`, `<video>`/`<source>`, direct media URL |
 
 [`data/sites.json`](data/sites.json) lists host patterns and which sites are

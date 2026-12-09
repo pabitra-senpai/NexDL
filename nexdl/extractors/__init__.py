@@ -14,6 +14,7 @@ from ..declarative import load_rules, make_extractor
 from ..exceptions import UnsupportedURL
 from ..models import MediaInfo
 from ..networking import HttpClient
+from .bilibili import BilibiliIE
 from .bluesky import BlueskyIE
 from .common import InfoExtractor
 from .dailymotion import DailymotionIE
@@ -21,7 +22,9 @@ from .facebook import FacebookIE
 from .generic import GenericIE
 from .instagram import InstagramIE
 from .reddit import RedditIE
+from .soundcloud import SoundCloudIE
 from .tiktok import TikTokIE
+from .twitch import TwitchIE
 from .twitter import TwitterIE
 from .vimeo import VimeoIE
 from .youtube import YouTubeIE
@@ -37,6 +40,9 @@ _BUILTIN_EXTRACTORS: list[type[InfoExtractor]] = [
     RedditIE,
     TwitterIE,
     BlueskyIE,
+    SoundCloudIE,
+    TwitchIE,
+    BilibiliIE,
 ]
 
 
@@ -105,6 +111,9 @@ __all__ = [
     "RedditIE",
     "TwitterIE",
     "BlueskyIE",
+    "SoundCloudIE",
+    "TwitchIE",
+    "BilibiliIE",
     "get_extractor",
     "extract_info",
     "list_extractors",
