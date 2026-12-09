@@ -4,6 +4,8 @@ include ARCHITECTURE.md
 include RESEARCH.md
 include CHANGELOG.md
 include CONTRIBUTING.md
+include mkdocs.yml
+recursive-include docs *.md
 include assets/nexdl-logo.png
 include data/sites.json
 recursive-include nexdl/extractors/rules *.json

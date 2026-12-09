@@ -4,22 +4,40 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nexdl"
-version = "0.2.0"
+version = "0.3.0"
 description = "NexDL — clean-room, pluggable video metadata extractor and downloader library"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "GPL-3.0-or-later"
 authors = [{ name = "pabitra-senpai" }]
 urls = { Homepage = "https://github.com/pabitra-senpai/NexDL" }
-keywords = ["video", "downloader", "extractor", "youtube", "tiktok", "instagram"]
+keywords = [
+  "video", "downloader", "extractor", "youtube", "tiktok", "instagram",
+  "soundcloud", "twitch", "bilibili", "hls", "dash", "media",
+]
 classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
   "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
   "Operating System :: OS Independent",
+  "Topic :: Internet :: WWW/HTTP",
+  "Topic :: Multimedia :: Video",
+  "Topic :: Software Development :: Libraries :: Python Modules",
+  "Typing :: Typed",
 ]
 dependencies = []
 
 [project.optional-dependencies]
 dev = []
+docs = [
+  "mkdocs>=1.6",
+  "mkdocs-material>=9.5",
+  "mkdocstrings[python]>=0.26",
+]
 
 [project.scripts]
 nexdl = "nexdl.cli:main"

@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="nexdl/version.py"><img alt="version" src="https://img.shields.io/badge/version-0.2.0-blue.svg"></a>
+  <a href="nexdl/version.py"><img alt="version" src="https://img.shields.io/badge/version-0.3.0-blue.svg"></a>
   <a href="pyproject.toml"><img alt="python" src="https://img.shields.io/badge/python-%E2%89%A53.10-blue.svg"></a>
   <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-GPL--3.0--or--later-green.svg"></a>
   <a href="pyproject.toml"><img alt="runtime dependencies" src="https://img.shields.io/badge/runtime%20deps-0-brightgreen.svg"></a>
@@ -21,6 +21,8 @@
 > **Why NexDL?** Independent, minimal and easy to extend — one extractor per
 > site, **zero third-party runtime dependencies**, and a clean dataclass-based
 > API that any app can build on.
+
+**Documentation:** https://pabitra-senpai.github.io/NexDL/
 
 ## What the badges mean
 
@@ -63,6 +65,12 @@ GitHub Actions workflow that runs the offline suite on every push and PR.
   generators are shipped.
 
 ## Install
+
+From PyPI:
+
+```bash
+pip install nexdl
+```
 
 From a checkout:
 

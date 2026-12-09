@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.3.0 — 2026-12-09
+
+### Added
+- Universal media detection in `GenericIE`: JSON-LD, meta tags, HTML media
+  elements, inline JSON, JavaScript variables, `data-*` attributes, iframe
+  embeds and raw URL fallback; `MediaInfo.embed_urls` for embedded players.
+- JSON HTTP bridge (`nexdl --serve`): `/extract`, `/search`, `/download`,
+  `/status`, `/jobs`, `/cancel`, `/health` with CORS and optional Bearer token.
+- Browser cookie import (`--cookies-from-browser`) for Firefox/Chrome/Chromium/
+  Brave/Edge with a pure-Python AES-128-GCM implementation (zero dependencies).
+- Search URLs: `ytsearch:`, `ytsearchN:`, `ytmixed:`, `ytchannel:`; CLI and
+  JSON bridge `/search` endpoint.
+- Live HLS/DASH recording (`--live-duration`, `--live-poll`) with segment
+  polling, deduplication and cancellation.
+- Dedicated SoundCloud, Twitch and Bilibili extractors.
+- CLI flags: `--playlist-items`, `--limit-rate`, `--match-title`,
+  `--reject-title`, `--fragment-retries`, `--extract-audio`, `--audio-format`,
+  `--embed-subs`, `--split-chapters`, `--config`, progress ETA.
+- `MediaInfo.chapters`/`embed_urls` in `to_dict()`; expanded `--print` fields.
+- PyPI trusted-publishing workflow and MkDocs API documentation site.
+
+### Fixed
+- `to_dict()` no longer breaks absolute output paths in `format_template`.
+- CI matrix limited to Python 3.10–3.13; Python 3.10 test-patch compatibility.
+- Underscore prefix on the example declarative rule so it is ignored by loader.
+
 ## Unreleased
 
 ### Added

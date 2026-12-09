@@ -1,0 +1,60 @@
+site_name: NexDL
+site_description: Clean-room, pluggable video metadata extractor and downloader library
+site_url: https://pabitra-senpai.github.io/NexDL/
+repo_url: https://github.com/pabitra-senpai/NexDL
+repo_name: pabitra-senpai/NexDL
+edit_uri: edit/main/docs/
+
+theme:
+  name: material
+  palette:
+    - scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - navigation.instant
+    - navigation.tracking
+    - navigation.sections
+    - content.code.copy
+
+nav:
+  - Home: index.md
+  - Guides:
+      - Quick start: guides/quickstart.md
+      - Host apps (Flutter/Kotlin): guides/host-apps.md
+      - Adding an extractor: guides/extractors.md
+  - API reference:
+      - Package API: api.md
+      - CLI reference: cli.md
+      - JSON bridge: bridge.md
+  - Architecture: architecture.md
+  - Changelog: changelog.md
+
+markdown_extensions:
+  - admonition
+  - toc:
+      permalink: true
+  - tables
+  - fenced_code
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.superfences
+
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          options:
+            show_source: false
+            show_root_heading: false
+            docstring_style: google
