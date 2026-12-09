@@ -87,6 +87,7 @@ class MediaInfo:
     playlist_id: str | None = None
     autonumber: int | None = None
     chapters: list[dict[str, Any]] = field(default_factory=list)
+    embed_urls: list[str] = field(default_factory=list)
 
     def get_format(self, format_id: str) -> Format | None:
         return next((f for f in self.formats if f.format_id == format_id), None)
@@ -116,6 +117,7 @@ class MediaInfo:
             "playlist_id": self.playlist_id,
             "autonumber": self.autonumber,
             "chapters": deepcopy(self.chapters),
+            "embed_urls": list(self.embed_urls),
             "formats": [asdict(f) for f in self.formats],
         }
 

@@ -39,7 +39,8 @@ GitHub Actions workflow that runs the offline suite on every push and PR.
 
 ## Highlights
 
-- **One extractor per site** — 9 site extractors plus a generic fallback.
+- **One extractor per site** — 9 site extractors plus a universal generic fallback that scans JSON-LD, meta tags, `<video>`/`<audio>`/`<source>`/`<track>` elements, inline JSON, JavaScript variables, `data-*` attributes and raw media URLs — so a shared link from almost any site yields downloadable media URLs.
+- **Embed discovery** — the generic extractor surfaces embedded player URLs (YouTube, Vimeo, Dailymotion, TikTok, ...) in `MediaInfo.embed_urls` for a second extraction pass.
 - **Pluggable by design** — add an extractor by subclassing `InfoExtractor` and
   registering it before `GenericIE`.
 - **Dataclass API** — `MediaInfo` and `Format` serialise straight to JSON for a
