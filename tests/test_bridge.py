@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -126,6 +128,61 @@ class BridgeTests(unittest.TestCase):
         with urllib.request.urlopen(req, timeout=5) as res:
             self.assertEqual(res.status, 204)
             self.assertEqual(res.headers["Access-Control-Allow-Origin"], "*")
+
+
+class _RecordingDownloader:
+    def __init__(self, calls: list[str], **kwargs: Any) -> None:
+        self.calls = calls
+
+    def download(self, info: MediaInfo, **kwargs: Any) -> str:
+        self.calls.append(kwargs["output"])
+        return kwargs["output"]
+
+
+class BridgeDownloadPathTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.server = BridgeServer(
+            host="127.0.0.1", port=0, download_dir=self.tmp.name
+        ).start()
+        self.addCleanup(self.server.stop)
+
+    def _post(self, output: str | None) -> tuple[int, dict[str, Any]]:
+        body: dict[str, Any] = {"url": "https://example.com/d"}
+        if output is not None:
+            body["output"] = output
+        return _request(self.server.port, "/download", "POST", body)
+
+    def test_absolute_and_parent_paths_rejected(self) -> None:
+        for output in (
+            "/tmp/x/%(title)s.%(ext)s",
+            "../x/%(title)s.%(ext)s",
+            "sub/../../x.%(ext)s",
+        ):
+            with self.subTest(output=output):
+                status, data = self._post(output)
+                self.assertEqual(status, 400)
+                self.assertIn("download_dir", data["error"])
+
+    def test_relative_template_stays_in_download_dir(self) -> None:
+        calls: list[str] = []
+        self.server.downloader_factory = lambda **kw: _RecordingDownloader(calls, **kw)
+        info = MediaInfo(
+            id="d", title="D", webpage_url="https://example.com/d",
+            formats=[Format("https://example.com/v.mp4", "0")],
+        )
+        with patch.object(self.server, "extract", return_value=info):
+            status, _ = self._post("videos/%(title)s.%(id)s.%(ext)s")
+        self.assertEqual(status, 202)
+        for _ in range(50):
+            if calls:
+                break
+            time.sleep(0.01)
+        self.assertEqual(len(calls), 1)
+        self.assertTrue(os.path.realpath(calls[0]).startswith(
+            os.path.realpath(self.tmp.name) + os.sep
+        ))
 
 
 if __name__ == "__main__":

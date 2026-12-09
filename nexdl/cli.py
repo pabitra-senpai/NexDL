@@ -249,6 +249,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--token", default=None, help="optional Bearer token for the bridge"
     )
     parser.add_argument(
+        "--download-dir", default=None,
+        help="directory the bridge may write downloads to (default: cwd)",
+    )
+    parser.add_argument(
         "--detect", action="store_true",
         help="list all detected media/embed URLs without downloading",
     )
@@ -629,7 +633,10 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.serve:
         from .bridge import serve
-        return serve(host=args.host, port=args.port, token=args.token)
+        return serve(
+            host=args.host, port=args.port, token=args.token,
+            download_dir=args.download_dir,
+        )
     if args.update_rules:
         from .rules_update import DEFAULT_RULES_URL, update_rules
 

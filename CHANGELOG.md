@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Security
+- Bridge: `output` templates must be relative to `--download-dir` (default: cwd).
+  Absolute paths and paths escaping the directory are rejected with HTTP 400.
+
 ### Fixed
 - Unknown iframes now run the full detector chain: obfuscated JS decoding
   (`atob`, eval packers), inline JSON, JS variables, meta tags and raw URLs —

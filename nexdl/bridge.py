@@ -22,6 +22,7 @@ By default the server binds to 127.0.0.1 only. Set ``token`` to require
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 import urllib.parse
@@ -85,11 +86,14 @@ class BridgeServer:
         port: int = 8765,
         token: str | None = None,
         verbose: bool = False,
+        download_dir: str | None = None,
     ) -> None:
         self.host = host
         self.port = port
         self.token = token
         self.verbose = verbose
+        # Remote callers may only write below this directory.
+        self.download_dir = os.path.realpath(download_dir or os.getcwd())
         self.jobs: dict[str, Job] = {}
         self.lock = threading.Lock()
         self.httpd: ThreadingHTTPServer | None = None
@@ -116,6 +120,25 @@ class BridgeServer:
             timeout=float(timeout) if timeout else 20.0,
             allowed_hosts=hosts.split(",") if isinstance(hosts, str) else hosts,
         ), remaining
+
+    def _output_path(self, template: Any) -> str | None:
+        """Validate a bridge output template and anchor it to ``download_dir``.
+
+        Returns the path to pass to the downloader, or ``None`` when the
+        template is absolute or escapes the configured download directory.
+        """
+        if not isinstance(template, str) or not template:
+            return None
+        if os.path.isabs(template):
+            return None
+        if ".." in template.replace("\\", "/").split("/"):
+            return None
+        candidate = os.path.realpath(os.path.join(self.download_dir, template))
+        try:
+            inside = os.path.commonpath([self.download_dir, candidate]) == self.download_dir
+        except ValueError:  # different drives (Windows)
+            inside = False
+        return candidate if inside else None
 
     # ---- lifecycle ------------------------------------------------------
     def start(self) -> "BridgeServer":
@@ -261,13 +284,21 @@ class BridgeServer:
                 if not isinstance(opts, dict) or not isinstance(download_opts, dict):
                     self._send_json(400, {"error": "opts/download_opts must be objects"})
                     return
+                output = outer._output_path(
+                    body.get("output", "%(title)s-%(id)s.%(ext)s")
+                )
+                if output is None:
+                    self._send_json(
+                        400,
+                        {"error": "output must be a relative path inside download_dir"},
+                    )
+                    return
                 job = Job(id=uuid.uuid4().hex, url=url)
                 with outer.lock:
                     outer.jobs[job.id] = job
                 threading.Thread(
                     target=outer._run_job,
-                    args=(job, url, body.get("format", "best"),
-                          body.get("output", "%(title)s-%(id)s.%(ext)s"),
+                    args=(job, url, body.get("format", "best"), output,
                           opts, download_opts),
                     daemon=True,
                 ).start()
@@ -352,9 +383,13 @@ def serve(
     port: int = 8765,
     token: str | None = None,
     verbose: bool = False,
+    download_dir: str | None = None,
 ) -> int:
     """Run the bridge in the foreground until interrupted."""
-    server = BridgeServer(host=host, port=port, token=token, verbose=verbose).start()
+    server = BridgeServer(
+        host=host, port=port, token=token, verbose=verbose,
+        download_dir=download_dir,
+    ).start()
     print(f"NexDL bridge listening on http://{host}:{server.port}")
     if token:
         print("Authorization: Bearer <token> required")
