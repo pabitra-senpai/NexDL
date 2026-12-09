@@ -194,7 +194,7 @@ bridge. All `timestamp` values are Unix seconds.
 
 | Flag | Default | Purpose |
 |---|---|---|
-| `url` | — | Page or video URL (positional) |
+| `url` | — | Page/video URL or search URL (`ytsearch:query`, `ytsearch10:query`) |
 | `-f`, `-F`, `--format` | `best` | Format selector |
 | `-o`, `--output` | `%(title)s-%(id)s.%(ext)s` | Output template: `%(id)s`, `%(title)s`, `%(uploader)s`/`%(channel)s`, `%(ext)s`, `%(extractor)s`, `%(duration)s`, `%(timestamp)s`, `%(upload_date)s`, `%(playlist_id)s`, `%(autonumber)s` |
 | `--list-formats` | off | Print formats and exit |
@@ -432,6 +432,29 @@ set `name`, `url_pattern`, public endpoints and dotted JSON paths for fields
 and formats. Files starting with `_` are ignored. Rules are registered before
 `GenericIE`, and broken rules are reported in `declarative.RULE_LOAD_ERRORS`.
 This is the scaling path toward many sites without growing core code.
+
+## Search URLs
+
+YouTube search URLs are resolved into flat entries and then downloaded through
+the normal extractor path:
+
+```bash
+nexdl --flat-playlist "ytsearch:python tutorials"   # list top 5
+nexdl --flat-playlist "ytsearch10:lofi hip hop"     # top 10
+nexdl -f best -o "search/%(title)s.%(ext)s" "ytsearch3:lofi"
+# also: ytmixed:query (all types), ytchannel:query (channels)
+```
+
+```python
+from nexdl import search, is_search_url
+
+if is_search_url("ytsearch:lofi"):
+    result = search("ytsearch3:lofi")
+    for entry in result.entries:
+        print(entry["id"], entry["title"], entry["url"])
+```
+
+The JSON bridge exposes `POST /search` with `{"url": "ytsearch:...", "opts": {}}`.
 
 ## Playlists
 

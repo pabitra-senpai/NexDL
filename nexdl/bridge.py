@@ -11,6 +11,7 @@ Endpoints:
     GET  /jobs              -> {"jobs": [job, ...]}
     GET  /status?id=<id>    -> job dict (also /status/<id>)
     POST /extract           -> {"url": "...", "opts": {...}} -> MediaInfo dict
+    POST /search            -> {"url": "ytsearch:...", "opts": {...}} -> SearchInfo dict
     POST /download          -> {"url": "...", ...} -> {"job_id": "..."}
     POST /cancel            -> {"job_id": "..."} -> {"ok": true}
 
@@ -200,6 +201,8 @@ class BridgeServer:
 
                 if path == "/extract":
                     self._handle_extract(body)
+                elif path == "/search":
+                    self._handle_search(body)
                 elif path == "/download":
                     self._handle_download(body)
                 elif path == "/cancel":
@@ -220,6 +223,26 @@ class BridgeServer:
                     http, opts = outer._http_from_opts(opts)
                     info = outer.extract(url, http=http, **opts) if http else outer.extract(url, **opts)
                     self._send_json(200, info.to_dict())
+                except NexDLError as exc:
+                    self._send_json(400, {"error": str(exc), "type": type(exc).__name__})
+                except Exception as exc:  # pragma: no cover - defensive
+                    self._send_json(500, {"error": str(exc)})
+
+            def _handle_search(self, body: dict[str, Any]) -> None:
+                url = body.get("url")
+                if not isinstance(url, str) or not url:
+                    self._send_json(400, {"error": "url is required"})
+                    return
+                opts = body.get("opts") or {}
+                if not isinstance(opts, dict):
+                    self._send_json(400, {"error": "opts must be an object"})
+                    return
+                try:
+                    from .search import search
+
+                    http, opts = outer._http_from_opts(opts)
+                    result = search(url, http=http, **opts) if http else search(url, **opts)
+                    self._send_json(200, result.to_dict())
                 except NexDLError as exc:
                     self._send_json(400, {"error": str(exc), "type": type(exc).__name__})
                 except Exception as exc:  # pragma: no cover - defensive

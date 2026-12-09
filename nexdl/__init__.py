@@ -14,6 +14,7 @@ from .extractors import (
 from .models import Format, MediaInfo
 from .networking import HttpClient
 from .playlist import PlaylistInfo, extract_playlist, is_playlist_url
+from .search import SearchInfo, is_search_url, parse_search, search
 from .version import __version__
 
 __all__ = [
@@ -29,6 +30,10 @@ __all__ = [
     "HttpClient",
     "MediaInfo",
     "PlaylistInfo",
+    "SearchInfo",
+    "search",
+    "is_search_url",
+    "parse_search",
     "extract_playlist",
     "is_playlist_url",
     "DownloadError",

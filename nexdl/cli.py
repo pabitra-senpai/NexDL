@@ -485,6 +485,30 @@ def _run_url(
     *,
     label: bool = False,
 ) -> int:
+    from .search import is_search_url, parse_search, search
+
+    if is_search_url(url):
+        engine, _, _ = parse_search(url)
+        result = search(url, http=http, **opts)
+        if args.flat_playlist:
+            if args.dump_json:
+                print(json.dumps(result.to_dict(), indent=2, ensure_ascii=False))
+            else:
+                for entry in result.entries:
+                    print(f"{entry['id']}\t{entry['title']}\t{entry['url']}")
+            return 0
+        status = 0
+        for number, entry in enumerate(result.entries, 1):
+            if archive is not None and archive.has(entry["id"]):
+                continue
+            outcome = _process(
+                entry["url"], args, http, opts, label=True, archive=archive,
+                playlist_id=f"search:{engine}", autonumber=number,
+            )
+            if outcome and not status:
+                status = outcome
+        return status
+
     if not is_playlist_url(url) or args.no_playlist:
         return _process(url, args, http, opts, label=label, archive=archive)
 
