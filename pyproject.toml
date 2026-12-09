@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.10"
 license = "GPL-3.0-or-later"
 authors = [{ name = "pabitra-senpai" }]
-urls = { Homepage = "https://github.com/pabitra-senpai/NexDL" }
+urls = { Homepage = "https://github.com/pabitra-senpai/NexDL", Documentation = "https://pabitra-senpai.github.io/NexDL/", Repository = "https://github.com/pabitra-senpai/NexDL", Issues = "https://github.com/pabitra-senpai/NexDL/issues", Changelog = "https://github.com/pabitra-senpai/NexDL/blob/main/CHANGELOG.md" }
 keywords = [
   "video", "downloader", "extractor", "youtube", "tiktok", "instagram",
   "soundcloud", "twitch", "bilibili", "hls", "dash", "media",
