@@ -8,7 +8,8 @@ Install this package with:
 
 from __future__ import annotations
 
-from typing import Any, Match
+import re
+from typing import Any
 
 from nexdl import extract_info
 from nexdl.extractors.common import InfoExtractor
@@ -19,7 +20,7 @@ class ExampleIE(InfoExtractor):
     IE_NAME = "example"
     _VALID_URL = r"https?://example\.com/watch\?v=(?P<id>\d+)"
 
-    def _extract(self, match: Match[str], url: str, **opts: Any) -> MediaInfo:
+    def _extract(self, match: re.Match[str], url: str, **opts: Any) -> MediaInfo:
         video_id = match.group("id")
         data = self._json(f"https://example.com/api/{video_id}")
         fmt = self._format(data["url"], format_id="0", ext="mp4")

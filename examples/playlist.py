@@ -12,6 +12,6 @@ for number, entry in enumerate(playlist.entries, 1):
     info.playlist_id = playlist.id
     Downloader().download(
         info,
-        f"playlist/%(playlist_id)s/%(autonumber)s-%(title)s.%(ext)s",
+        "playlist/%(playlist_id)s/%(autonumber)s-%(title)s.%(ext)s",
         autonumber=number,
     )
