@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+- HTTP retries now use exponential backoff with jitter (capped at 30 seconds),
+  still honouring `Retry-After`; the count is configurable via `--retries`.
+
 ### Security
 - HTTP responses are capped at 32 MiB by default (`HttpClient.max_bytes`), with
   bounded gzip/deflate decompression; streaming downloads are unaffected.

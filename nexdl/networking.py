@@ -5,6 +5,7 @@ from __future__ import annotations
 import http.cookiejar
 import ipaddress
 import json
+import random
 import socket
 import ssl
 import time
@@ -225,16 +226,16 @@ class HttpClient:
                 pass
 
     def _retry_delay(self, error: Exception | None, attempt: int) -> float:
-        """Honour Retry-After on 429/5xx, otherwise use a linear backoff."""
-        delay = 0.4 * (attempt + 1)
+        """Honour Retry-After; otherwise exponential backoff with 25% jitter."""
         if isinstance(error, urllib.error.HTTPError):
             value = error.headers.get("Retry-After") if error.headers else None
             if value:
                 try:
-                    delay = max(0.0, min(float(value), 30.0))
+                    return max(0.0, min(float(value), 30.0))
                 except (TypeError, ValueError):
                     pass
-        return delay
+        base = min(30.0, 0.5 * (2 ** min(attempt, 10)))
+        return min(30.0, base + random.uniform(0.0, base * 0.25))
 
     def _urlopen(
         self,

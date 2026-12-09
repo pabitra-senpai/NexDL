@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gzip
 import unittest
+import urllib.error
 import zlib
 from typing import Any
 from unittest.mock import patch
@@ -58,6 +59,32 @@ class ResponseLimitTests(unittest.TestCase):
         with patch.object(HttpClient, "_urlopen", return_value=response):
             data = b"".join(HttpClient(max_bytes=1).stream("https://example.com/x"))
         self.assertEqual(data, b"abcdefghijklmnopqrstuvwx")
+
+
+class RetryPolicyTests(unittest.TestCase):
+    def test_exponential_backoff_with_jitter_cap(self) -> None:
+        client = HttpClient()
+        with patch("nexdl.networking.random.uniform", return_value=0.0):
+            self.assertEqual(client._retry_delay(None, 0), 0.5)
+            self.assertEqual(client._retry_delay(None, 1), 1.0)
+            self.assertEqual(client._retry_delay(None, 2), 2.0)
+            self.assertEqual(client._retry_delay(None, 20), 30.0)
+        with patch("nexdl.networking.random.uniform", side_effect=lambda lo, hi: hi):
+            self.assertLessEqual(client._retry_delay(None, 20), 30.0)
+
+    def test_retry_after_honoured_and_capped(self) -> None:
+        client = HttpClient()
+        error = urllib.error.HTTPError(
+            "https://example.com", 429, "slow down", {"Retry-After": "7"}, None
+        )
+        self.assertEqual(client._retry_delay(error, 0), 7.0)
+        error.headers = {"Retry-After": "120"}
+        self.assertEqual(client._retry_delay(error, 0), 30.0)
+
+    def test_cli_retries_flag(self) -> None:
+        from nexdl.cli import build_parser
+
+        self.assertEqual(build_parser().parse_args(["--retries", "5"]).retries, 5)
 
 
 if __name__ == "__main__":

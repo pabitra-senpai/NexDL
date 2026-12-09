@@ -221,6 +221,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--timeout", type=float, default=20.0, help="network timeout in seconds"
     )
     parser.add_argument(
+        "--retries", type=int, default=2,
+        help="HTTP retries with exponential backoff (default: 2)",
+    )
+    parser.add_argument(
         "--no-verify", action="store_true", help="disable TLS verification"
     )
     parser.add_argument(
@@ -521,6 +525,7 @@ _CONFIG_DEFAULTS = {
     "limit-rate": None,
     "sleep-requests": "0.0",
     "timeout": "20.0",
+    "retries": "2",
     "no-verify": "false",
     "quiet": "false",
     "no-merge": "false",
@@ -726,6 +731,7 @@ def main(argv: list[str] | None = None) -> int:
                         jar.set_cookie(cookie)
             client = HttpClient(
                 timeout=args.timeout,
+                retries=args.retries,
                 verify=not args.no_verify,
                 sleep_requests=args.sleep_requests,
                 cookiejar=jar,
