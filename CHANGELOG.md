@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+- Docs site: generated Supported sites page, Troubleshooting/FAQ, Legal
+  disclaimer and a bridge Security section.
+
 ### Changed
 - Internal: `downloader.py` split into a `downloader/` package (http, hls, dash,
   postprocess); `Downloader` and `select_formats` imports are unchanged. CLI

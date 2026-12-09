@@ -32,6 +32,9 @@ nav:
       - Quick start: guides/quickstart.md
       - Host apps (Flutter/Kotlin): guides/host-apps.md
       - Adding an extractor: guides/extractors.md
+      - Supported sites: supported-sites.md
+      - Troubleshooting / FAQ: troubleshooting.md
+      - Legal & disclaimer: legal.md
   - API reference:
       - Package API: api.md
       - CLI reference: cli.md
@@ -48,6 +51,9 @@ markdown_extensions:
   - pymdownx.highlight:
       anchor_linenums: true
   - pymdownx.superfences
+
+hooks:
+  - docs/hooks.py
 
 plugins:
   - search
