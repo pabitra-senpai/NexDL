@@ -25,6 +25,8 @@
   default; optional `--allowed-hosts` restricts which hosts may be fetched.
 
 ### Fixed
+- Downloader no longer swallows unrelated programming errors with broad
+  `except Exception` blocks; unavoidable callback failures are logged.
 - Unknown iframes now run the full detector chain: obfuscated JS decoding
   (`atob`, eval packers), inline JSON, JS variables, meta tags and raw URLs —
   not just JSON-LD / `<video>` / JSON blobs.

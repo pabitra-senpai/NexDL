@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -184,7 +185,8 @@ class Downloader:
             return False
         try:
             return bool(self.cancel_check())
-        except Exception:
+        except Exception as exc:  # user callback: any error must not break a job
+            self.http._log(f"cancel_check failed: {exc}")
             return False
 
     def _throttle(self, n: int) -> None:
@@ -213,7 +215,7 @@ class Downloader:
                 return operation()
             except DownloadError:
                 raise
-            except Exception as exc:
+            except (NetworkError, OSError, ValueError, http.client.HTTPException) as exc:
                 last = exc
                 if attempt < self.segment_retries:
                     time.sleep(0.25 * (attempt + 1))
@@ -257,7 +259,7 @@ class Downloader:
                 return self.decrypt_segment(data, key) or b""
             except DownloadError:
                 raise
-            except Exception as exc:
+            except (NetworkError, ValueError, TypeError, OSError) as exc:
                 raise DownloadError(f"Segment decryption failed: {exc}") from exc
         # Default AES-128-CBC support for plain (non-DRM) HLS streams.
         method = str(key.get("METHOD", "")).upper()
@@ -289,7 +291,7 @@ class Downloader:
                 return cbc_decrypt(raw_key, iv, data)
             except DownloadError:
                 raise
-            except Exception as exc:
+            except (NetworkError, ValueError, KeyError, IndexError, OSError) as exc:
                 raise DownloadError(f"AES-128 segment decryption failed: {exc}") from exc
         raise DownloadError(
             "Encrypted HLS needs decrypt_segment(data, key_attrs) -> bytes"
@@ -387,7 +389,8 @@ class Downloader:
                     text = self.http.get_text(
                         url, headers={"Accept": "text/vtt,text/plain,*/*"}
                     )
-                except Exception:
+                except (NetworkError, OSError, ValueError) as exc:
+                    self.http._log(f"subtitle fetch failed: {exc}")
                     continue
                 with open(target, "w", encoding="utf-8") as handle:
                     handle.write(text)
@@ -418,7 +421,8 @@ class Downloader:
         if thumbnail and info.thumbnail:
             try:
                 data = self.http.get(info.thumbnail).content
-            except Exception:
+            except (NetworkError, OSError, ValueError) as exc:
+                self.http._log(f"thumbnail fetch failed: {exc}")
                 data = b""
             if data:
                 target = base + "." + determine_ext(info.thumbnail)
@@ -497,7 +501,8 @@ class Downloader:
             thumb_path = target + "." + determine_ext(info.thumbnail)
             try:
                 data = self.http.get(info.thumbnail).content
-            except Exception:
+            except (NetworkError, OSError, ValueError) as exc:
+                self.http._log(f"thumbnail fetch failed: {exc}")
                 data = b""
             if not data:
                 raise MergeError("Could not fetch thumbnail for embedding")
@@ -591,7 +596,8 @@ class Downloader:
                         text = self.http.get_text(
                             sub_url, headers={"Accept": "text/vtt,text/plain,*/*"}
                         )
-                    except Exception:
+                    except (NetworkError, OSError, ValueError) as exc:
+                        self.http._log(f"subtitle fetch failed: {exc}")
                         continue
                     sub_fd, sub_path = tempfile.mkstemp(suffix=".vtt")
                     with os.fdopen(sub_fd, "w", encoding="utf-8") as handle:
@@ -749,8 +755,8 @@ class Downloader:
                 expected = int(head.headers.get("content-length") or 0) or None
                 if expected and os.path.getsize(part) >= expected:
                     complete = True
-            except Exception:
-                pass
+            except (NetworkError, OSError, ValueError) as exc:
+                self.http._log(f"resume probe failed: {exc}")
             if complete:
                 os.replace(part, path)
                 return path
@@ -795,8 +801,6 @@ class Downloader:
             self._verify_checksum(part, fmt.sha256)
             os.replace(part, path)
             return path
-        except Exception:
-            raise
         finally:
             if not os.path.exists(path) and os.path.exists(part):
                 pass  # keep partial file so the user can resume
@@ -808,7 +812,7 @@ class Downloader:
         if text is None:
             try:
                 text = self.http.get_text(url, headers=headers)
-            except Exception as exc:
+            except (NetworkError, OSError, ValueError) as exc:
                 raise DownloadError(f"Could not fetch HLS playlist: {exc}") from exc
 
         variants = parse_m3u8_master(text, url)
@@ -817,7 +821,7 @@ class Downloader:
             url = chosen["url"]
             try:
                 text = self.http.get_text(url, headers=headers)
-            except Exception as exc:
+            except (NetworkError, OSError, ValueError) as exc:
                 raise DownloadError(f"Could not fetch HLS variant: {exc}") from exc
 
         segments: list[dict[str, Any]] = []
@@ -915,7 +919,7 @@ class Downloader:
                 return self._decrypt_segment(bytes(data), segment)
         except DownloadError:
             raise
-        except Exception as exc:
+        except (NetworkError, OSError, ValueError, http.client.HTTPException) as exc:
             raise DownloadError(f"Segment {index} failed: {exc}") from exc
 
     def _write_segments(
@@ -1009,7 +1013,7 @@ class Downloader:
                             progress(counter[0], None, counter[0] / elapsed)
             except DownloadError:
                 raise
-            except Exception as exc:
+            except (NetworkError, OSError, ValueError, http.client.HTTPException) as exc:
                 raise DownloadError(f"Segment {index}/{len(segments)} failed: {exc}") from exc
 
     @staticmethod
@@ -1134,7 +1138,7 @@ class Downloader:
 
         try:
             master = self.http.get_text(fmt.url, headers=headers)
-        except Exception as exc:
+        except (NetworkError, OSError, ValueError) as exc:
             raise DownloadError(f"Could not fetch HLS playlist: {exc}") from exc
         if self.decrypt_segment is None and "SAMPLE-AES" in master.upper():
             raise DownloadError(
@@ -1315,7 +1319,7 @@ class Downloader:
         headers = dict(fmt.http_headers)
         try:
             manifest = self.http.get_text(fmt.url, headers=headers)
-        except Exception as exc:
+        except (NetworkError, OSError, ValueError) as exc:
             raise DownloadError(f"Could not fetch DASH manifest: {exc}") from exc
         if re.search(r"ContentProtection|Widevine|PlayReady|FairPlay", manifest, re.I):
             raise DownloadError(
