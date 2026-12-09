@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import urllib.parse
 from importlib.metadata import entry_points
-from typing import Any, Iterable
+from typing import Any
+from collections.abc import Iterable
 
 from ..declarative import load_rules, make_extractor
 from ..exceptions import UnsupportedURL

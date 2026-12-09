@@ -5,15 +5,46 @@ from __future__ import annotations
 import os
 import re
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ..exceptions import DownloadError, NetworkError
 from ..models import Format
 from ..utils import is_dash_live, parse_mpd
 from .types import ProgressCallback
 
+if TYPE_CHECKING:
+    from ..networking import HttpClient
+
 
 class DashMixin:
+    if TYPE_CHECKING:
+        # Provided by Downloader / the other mixins (type-checking only).
+        http: HttpClient
+        live_duration: float | None
+        live_poll: float
+
+        def _cancelled(self) -> bool: ...
+        def _write_segments(
+            self,
+            segments: list[dict[str, Any]],
+            handle: Any,
+            headers: dict[str, str],
+            progress: ProgressCallback | None,
+            begun: float,
+            counter: list[int],
+        ) -> None: ...
+        def _remux_or_save(
+            self,
+            parts: list[str],
+            path: str,
+            overwrite: bool,
+            *,
+            audio_index: int | None = None,
+            aac_filter: bool = True,
+        ) -> str: ...
+        @staticmethod
+        def _aac_filter(codec: str | None) -> bool: ...
+
     def _save_live_dash(
         self,
         fmt: Format,
@@ -54,7 +85,7 @@ class DashMixin:
                     video = pick(entries, False)
                     audio = pick(entries, True)
 
-                    for entry, seen, handle, is_audio, init_flag in (
+                    for entry, seen, handle, is_audio, _init_flag in (
                         (video, seen_video, video_handle, False, video_init_written),
                         (audio, seen_audio, audio_handle, True, audio_init_written),
                     ):

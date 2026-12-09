@@ -7,14 +7,31 @@ import os
 import shutil
 import subprocess
 import tempfile
+from typing import TYPE_CHECKING
 
 from ..exceptions import DownloadError, MergeError, NetworkError
-from ..models import MediaInfo
+from ..models import Format, MediaInfo
 from ..utils import determine_ext, format_template, sanitize_filename
 from .types import ProgressCallback
 
+if TYPE_CHECKING:
+    from ..networking import HttpClient
+
 
 class PostprocessMixin:
+    if TYPE_CHECKING:
+        # Provided by Downloader (type-checking only).
+        http: HttpClient
+        ffmpeg: str | None
+
+        def _store(
+            self,
+            fmt: Format,
+            path: str,
+            overwrite: bool,
+            progress: ProgressCallback | None,
+        ) -> str: ...
+
     def _save_subtitles(
         self,
         info: MediaInfo,
@@ -117,7 +134,9 @@ class PostprocessMixin:
         if add_metadata:
             target = self._temp_path(current, "meta")
             meta_path = target + ".ffmeta"
-            clean = lambda value: str(value or "").replace("\n", " ").replace("\\", "\\\\")
+            def clean(value: object) -> str:
+                return str(value or "").replace("\n", " ").replace("\\", "\\\\")
+
             lines = [
                 ";FFMETADATA1",
                 f"title={clean(info.title)}",
@@ -166,8 +185,8 @@ class PostprocessMixin:
                 data = b""
             if not data:
                 raise MergeError("Could not fetch thumbnail for embedding")
-            with open(thumb_path, "wb") as handle:
-                handle.write(data)
+            with open(thumb_path, "wb") as thumb_handle:
+                thumb_handle.write(data)
             try:
                 self._ffmpeg(
                     [
@@ -238,11 +257,9 @@ class PostprocessMixin:
             raise MergeError("ffmpeg is required for --embed-subs")
         if not info.subtitles:
             return path
-        import tempfile
 
         base, _, _ = path.rpartition(".")
         target = (base or path) + ".embedded.mp4"
-        inputs = [path]
         command = [self.ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", path]
         sub_files: list[str] = []
         try:
@@ -291,7 +308,6 @@ class PostprocessMixin:
             raise MergeError("ffmpeg is required for --split-chapters")
         if not info.chapters:
             return path
-        import tempfile
 
         base, _, _ = path.rpartition(".")
         directory = os.path.dirname(path) or "."

@@ -7,7 +7,8 @@ import http.client
 import os
 import re
 import time
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 from ..exceptions import DownloadError, NetworkError
 from ..models import Format, MediaInfo

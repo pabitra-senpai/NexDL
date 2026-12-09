@@ -19,7 +19,8 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 # ---------------------------------------------------------------------------
 # Minimal AES-128 + GCM (pure Python) for Chrome cookie decryption
@@ -202,7 +203,7 @@ def _gcm_decrypt(key: bytes, nonce: bytes, payload: bytes, aad: bytes = b"") -> 
     for offset in range(0, len(ciphertext), 16):
         stream = aes.encrypt_block(counter.to_bytes(16, "big"))
         chunk = ciphertext[offset : offset + 16]
-        plain.extend(bytes(a ^ b for a, b in zip(chunk, stream)))
+        plain.extend(bytes(a ^ b for a, b in zip(chunk, stream, strict=False)))
         counter += 1
     lengths = (len(aad) * 8).to_bytes(8, "big") + (len(ciphertext) * 8).to_bytes(8, "big")
     s = _ghash(h, _pad16(aad) + _pad16(ciphertext) + lengths)
@@ -223,7 +224,7 @@ def cbc_decrypt(key: bytes, iv: bytes, data: bytes) -> bytes:
     output = bytearray()
     for offset in range(0, len(data), 16):
         block = data[offset : offset + 16]
-        plain = bytearray(a ^ b for a, b in zip(cipher.decrypt_block(block), previous))
+        plain = bytearray(a ^ b for a, b in zip(cipher.decrypt_block(block), previous, strict=False))
         # PKCS#7 padding on the final block.
         if offset + 16 == len(data):
             pad = plain[-1]
@@ -401,7 +402,7 @@ def _chrome_key(browser: str, key_override: Any = None) -> bytes | None:
             blob = base64.b64decode(encrypted)
             if blob.startswith(b"DPAPI"):
                 blob = blob[5:]
-            crypt32 = getattr(ctypes, "windll").crypt32
+            crypt32 = ctypes.windll.crypt32
             crypt32.CryptUnprotectData.argtypes = [
                 ctypes.POINTER(DataBlob), ctypes.c_void_p, ctypes.c_void_p,
                 ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(DataBlob),

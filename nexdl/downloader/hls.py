@@ -11,15 +11,43 @@ import time
 import urllib.parse
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from contextlib import nullcontext
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ..exceptions import DownloadError, MergeError, NetworkError
 from ..models import Format
 from ..utils import is_hls_live, parse_m3u8_master, parse_m3u8_media
-from .types import ProgressCallback
+from .types import DecryptCallback, ProgressCallback
+
+if TYPE_CHECKING:
+    from ..networking import HttpClient
 
 
 class HlsMixin:
+    if TYPE_CHECKING:
+        # Provided by Downloader / the other mixins (type-checking only).
+        http: HttpClient
+        ffmpeg: str | None
+        chunk_size: int
+        max_workers: int
+        decrypt_segment: DecryptCallback | None
+        hls_key: bytes | None
+        hls_iv: bytes | None
+        live_duration: float | None
+        live_poll: float
+
+        def _cancelled(self) -> bool: ...
+        def _throttle(self, n: int) -> None: ...
+        def _open_segment(self, url: str, headers: dict[str, str], index: int) -> Any: ...
+        def _save_dash(
+            self,
+            fmt: Format,
+            path: str,
+            overwrite: bool,
+            progress: ProgressCallback | None,
+        ) -> str: ...
+        @staticmethod
+        def _aac_filter(codec: str | None) -> bool: ...
+
     @staticmethod
     def _parse_key_attrs(line: str) -> dict[str, str]:
         """Parse the attribute list of an #EXT-X-KEY tag."""

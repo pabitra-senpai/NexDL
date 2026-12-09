@@ -25,7 +25,7 @@ def detect_media(
 ) -> list[Format]:
     """Render ``url`` in headless Chromium and collect media network requests."""
     try:
-        from playwright.sync_api import sync_playwright  # type: ignore[import-not-found]
+        from playwright.sync_api import sync_playwright  # type: ignore[import-not-found, unused-ignore]
     except ImportError as exc:
         raise NexDLError(
             "--browser-detect needs Playwright. Install it with: "

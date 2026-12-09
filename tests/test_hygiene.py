@@ -48,7 +48,7 @@ class HygieneTests(unittest.TestCase):
             def geturl(self) -> str:
                 return "https://example.com/"
 
-            def __enter__(self) -> "_Resp":
+            def __enter__(self) -> _Resp:
                 return self
 
             def __exit__(self, *args: Any) -> None:

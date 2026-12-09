@@ -14,7 +14,8 @@ import json
 import re
 import urllib.parse
 from importlib import resources
-from typing import Any, Iterator
+from typing import Any
+from collections.abc import Iterator
 
 from .exceptions import ExtractorError
 from .extractors.common import InfoExtractor

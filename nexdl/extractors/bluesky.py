@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import urllib.parse
-from typing import Any, Match
+from typing import Any
+from re import Match
 
 from ..exceptions import ExtractorError
 from ..models import MediaInfo

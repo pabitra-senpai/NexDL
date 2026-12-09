@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Any, Iterator
+from typing import Any
+from collections.abc import Iterator
 
 from .exceptions import ExtractorError
 from .extractors.youtube import _CLIENTS, _FALLBACK_KEY

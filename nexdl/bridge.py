@@ -157,7 +157,7 @@ class BridgeServer:
         return candidate if inside else None
 
     # ---- lifecycle ------------------------------------------------------
-    def start(self) -> "BridgeServer":
+    def start(self) -> BridgeServer:
         if not is_loopback_host(self.host) and not self.token:
             raise ValueError(
                 "Refusing to bind the bridge to a non-loopback host without a token; "
@@ -226,8 +226,8 @@ class BridgeServer:
             def _read_json(self) -> dict[str, Any]:
                 try:
                     length = int(self.headers.get("Content-Length") or 0)
-                except ValueError:
-                    raise ValueError("invalid Content-Length")
+                except ValueError as exc:
+                    raise ValueError("invalid Content-Length") from exc
                 if length <= 0 or length > _MAX_BODY:
                     raise ValueError("invalid or too-large request body")
                 data = json.loads(self.rfile.read(length).decode("utf-8"))

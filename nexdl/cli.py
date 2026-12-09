@@ -12,7 +12,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from http import cookiejar as _cookiejar
-from typing import Iterator
+from collections.abc import Iterator
 
 try:
     import fcntl

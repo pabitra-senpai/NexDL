@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 import unittest
-from typing import Any, Iterator
+from typing import Any
+from collections.abc import Iterator
 from nexdl.extractors import (
     EXTRACTORS,
     GenericIE,

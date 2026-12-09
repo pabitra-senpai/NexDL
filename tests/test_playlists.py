@@ -10,7 +10,6 @@ from nexdl.networking import StreamResponse
 from tests.fakes import FakeHttpClient
 from tests.test_networking import _PayloadStream
 import json
-from nexdl.cli import main
 from nexdl.playlist import PlaylistInfo
 
 class _SubClient(FakeHttpClient):
@@ -86,7 +85,6 @@ class PlaylistTests(unittest.TestCase):
 
 class PlaylistCliTests(unittest.TestCase):
     def test_new_flags_parse(self) -> None:
-        from nexdl.cli import build_parser
 
         args = build_parser().parse_args(
             [

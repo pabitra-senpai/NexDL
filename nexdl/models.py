@@ -57,7 +57,7 @@ class Format:
         )
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "Format":
+    def from_dict(cls, data: dict[str, Any]) -> Format:
         """Rebuild a Format from ``to_dict()`` output (unknown keys ignored)."""
         known = {item.name for item in fields(cls)}
         return cls(**{key: value for key, value in data.items() if key in known})
@@ -122,7 +122,7 @@ class MediaInfo:
         }
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "MediaInfo":
+    def from_dict(cls, data: dict[str, Any]) -> MediaInfo:
         """Rebuild a MediaInfo from ``to_dict()`` output (round-trip JSON)."""
         known = {item.name for item in fields(cls)}
         payload = {key: value for key, value in data.items() if key in known}

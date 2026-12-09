@@ -7,7 +7,8 @@ data (for example from their own WebView) may pass them via ``opts``.
 from __future__ import annotations
 
 import inspect
-from typing import Any, Match
+from typing import Any
+from re import Match
 
 from ..exceptions import ExtractorError, FormatError
 from ..models import Format, MediaInfo

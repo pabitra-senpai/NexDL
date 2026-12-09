@@ -6,7 +6,8 @@ import html
 import re
 import time
 from abc import ABC, abstractmethod
-from typing import Any, Match
+from typing import Any
+from re import Match
 
 from ..exceptions import ExtractorError, NexDLError, UnsupportedURL
 from ..models import Format, MediaInfo

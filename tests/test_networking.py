@@ -4,7 +4,8 @@ from __future__ import annotations
 import http.cookiejar
 import unittest
 import zlib
-from typing import Any, Iterator
+from typing import Any
+from collections.abc import Iterator
 from unittest.mock import patch
 from nexdl.networking import HttpClient, StreamResponse
 
@@ -35,7 +36,7 @@ class NetworkingTests(unittest.TestCase):
             def geturl(self) -> str:
                 return "https://example.com/"
 
-            def __enter__(self) -> "_Resp":
+            def __enter__(self) -> _Resp:
                 return self
 
             def __exit__(self, *args: Any) -> None:

@@ -6,7 +6,8 @@ import hashlib
 import os
 import tempfile
 import unittest
-from typing import Any, Match
+from typing import Any
+from re import Match
 from unittest.mock import patch
 
 from nexdl.cli import _Archive, build_parser
@@ -66,7 +67,7 @@ class RedirectAllowlistTests(unittest.TestCase):
             def read(self) -> bytes:
                 return b"ok"
 
-            def __enter__(self) -> "_Resp":
+            def __enter__(self) -> _Resp:
                 return self
 
             def __exit__(self, *args: Any) -> None:

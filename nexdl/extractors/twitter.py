@@ -7,7 +7,8 @@ The optional third-party fallback is disabled by default; pass
 from __future__ import annotations
 
 import re
-from typing import Any, Match
+from typing import Any
+from re import Match
 
 from ..exceptions import ExtractorError
 from ..models import Format, MediaInfo

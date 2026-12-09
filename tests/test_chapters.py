@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 import unittest
-from typing import Any, Match
+from typing import Any
+from re import Match
 from nexdl.extractors.common import InfoExtractor
 from nexdl.models import Format, MediaInfo
 from nexdl.utils import parse_chapters

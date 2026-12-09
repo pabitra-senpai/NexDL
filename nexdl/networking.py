@@ -17,7 +17,8 @@ import urllib.parse
 import urllib.request
 import zlib
 from dataclasses import dataclass, field
-from typing import Any, Callable, Iterator
+from typing import Any
+from collections.abc import Callable, Iterator
 
 from .exceptions import NetworkError
 
@@ -94,7 +95,7 @@ class StreamResponse:
         self.url: str = getattr(response, "geturl", lambda: "")()
         self.headers: dict[str, str] = {k.lower(): v for k, v in response.headers.items()}
 
-    def __enter__(self) -> "StreamResponse":
+    def __enter__(self) -> StreamResponse:
         return self
 
     def __exit__(self, *args: Any) -> None:
@@ -128,7 +129,7 @@ class _ReusableStream:
         self.headers: dict[str, str] = {k.lower(): v for k, v in response.getheaders()}
         self._released = False
 
-    def __enter__(self) -> "_ReusableStream":
+    def __enter__(self) -> _ReusableStream:
         return self
 
     def __exit__(self, *args: Any) -> None:
@@ -239,7 +240,8 @@ class HttpClient:
     def _read_limited(response: Any, max_bytes: int | None) -> bytes:
         """Read a body without allowing an unbounded allocation."""
         if max_bytes is None:
-            return response.read()
+            whole: bytes = response.read()
+            return whole
         chunks: list[bytes] = []
         total = 0
         while True:
@@ -291,7 +293,7 @@ class HttpClient:
                     return max(0.0, min(float(value), 30.0))
                 except (TypeError, ValueError):
                     pass
-        base = min(30.0, 0.5 * (2 ** min(attempt, 10)))
+        base = min(30.0, 0.5 * float(2 ** min(attempt, 10)))
         return min(30.0, base + random.uniform(0.0, base * 0.25))
 
     def _urlopen(
@@ -466,6 +468,7 @@ class HttpClient:
                 conn = None
                 if attempt:
                     raise NetworkError(f"{url} failed: {exc}") from exc
+        assert conn is not None
         if 300 <= response.status < 400:
             conn.close()
             cache.pop(key, None)

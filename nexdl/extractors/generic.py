@@ -15,7 +15,9 @@ import html
 import json
 import re
 import urllib.parse
-from typing import Any, Iterator, Match
+from typing import Any
+from re import Match
+from collections.abc import Iterator
 
 from ..exceptions import ExtractorError
 from ..models import Format, MediaInfo
@@ -365,7 +367,7 @@ class GenericIE(InfoExtractor):
             try:
                 from . import extract_info as _embedded_extractor  # local: avoid cycle
             except ImportError:  # pragma: no cover
-                _embedded_extractor = None
+                _embedded_extractor = None  # type: ignore[assignment]
             if _embedded_extractor is not None:
                 for embed in known_embeds:
                     try:
@@ -586,7 +588,7 @@ class GenericIE(InfoExtractor):
             payload, base, words = match.group(1), int(match.group(2)), match.group(4)
             dictionary = words.split("|")
 
-            def repl(token: re.Match[str]) -> str:
+            def repl(token: re.Match[str], base: int = base, dictionary: list[str] = dictionary) -> str:
                 value = token.group(0)
                 try:
                     index = int(value, base)

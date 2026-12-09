@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import html
-from typing import Any, Match
+from typing import Any
+from re import Match
 
 from ..exceptions import ExtractorError
 from ..models import Format, MediaInfo

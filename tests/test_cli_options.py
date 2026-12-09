@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 import unittest
-from typing import Iterator
+from collections.abc import Iterator
 from nexdl.cli import _field_value, build_parser
 from nexdl.models import Format, MediaInfo
 from nexdl.networking import StreamResponse

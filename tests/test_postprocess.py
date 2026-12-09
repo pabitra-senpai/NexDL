@@ -4,7 +4,8 @@ from __future__ import annotations
 import os
 import tempfile
 import unittest
-from typing import Any, Match
+from typing import Any
+from re import Match
 from unittest.mock import patch
 from nexdl.cli import build_parser
 from nexdl.downloader import Downloader

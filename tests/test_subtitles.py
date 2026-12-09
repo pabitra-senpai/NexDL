@@ -5,18 +5,14 @@ import copy
 import os
 import tempfile
 import unittest
-from typing import Any, Iterator
+from typing import Any
+from collections.abc import Iterator
 from nexdl.downloader import Downloader
 from nexdl.extractors import GenericIE, YouTubeIE
 from nexdl.models import Format, MediaInfo
 from nexdl.networking import StreamResponse
 from tests.fakes import FakeHttpClient
 from tests.test_youtube import PLAYER_RESPONSE
-from typing import Any
-from nexdl.downloader import Downloader
-from nexdl.extractors.youtube import YouTubeIE
-from tests.test_networking import _PayloadStream
-from nexdl.extractors.generic import GenericIE
 from nexdl.extractors.vimeo import VimeoIE
 
 class _PayloadStream(StreamResponse):

@@ -5,7 +5,8 @@ import json
 import os
 import tempfile
 import unittest
-from typing import Any, Match
+from typing import Any
+from re import Match
 from nexdl.downloader import Downloader
 from nexdl.extractors.common import InfoExtractor
 from nexdl.models import Format, MediaInfo

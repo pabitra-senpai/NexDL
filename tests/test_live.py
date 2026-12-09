@@ -32,7 +32,7 @@ class _LiveHlsClient(FakeHttpClient):
             status = 200
             headers = {"content-length": "4"}
 
-            def __enter__(self) -> "_Stream":
+            def __enter__(self) -> _Stream:
                 return self
 
             def __exit__(self, *args: Any) -> None:

@@ -68,7 +68,7 @@ class Aes128HlsTests(unittest.TestCase):
         blocks = []
         for offset in range(0, len(padded), 16):
             enc = aes.encrypt_block(
-                bytes(a ^ b for a, b in zip(padded[offset : offset + 16], previous))
+                bytes(a ^ b for a, b in zip(padded[offset : offset + 16], previous, strict=False))
             )
             blocks.append(enc)
             previous = enc

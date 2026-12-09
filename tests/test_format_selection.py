@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 import unittest
-from typing import Any, Iterator
+from typing import Any
+from collections.abc import Iterator
 from nexdl.downloader import select_formats
 from nexdl.extractors.common import InfoExtractor
 from nexdl.models import Format, MediaInfo
 from nexdl.networking import StreamResponse
-from typing import Any, Match
+from re import Match
 
 class _PayloadStream(StreamResponse):
     def __init__(self, payload: bytes) -> None:

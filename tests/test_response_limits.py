@@ -27,7 +27,7 @@ class _Response:
         chunk = next(self.chunks, b"")
         return chunk[:size] if size > 0 else chunk
 
-    def __enter__(self) -> "_Response":
+    def __enter__(self) -> _Response:
         return self
 
     def __exit__(self, *args: Any) -> None:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import unittest
 from typing import Any
 
+from nexdl.exceptions import ExtractorError
 from nexdl.extractors.generic import GenericIE
 from tests.fakes import FakeHttpClient
 
@@ -62,7 +63,7 @@ class UniversalDetectionTests(unittest.TestCase):
 
     def test_no_media_raises(self) -> None:
         page = "<html><body><p>Nothing here</p></body></html>"
-        with self.assertRaises(Exception):
+        with self.assertRaises(ExtractorError):
             _extract(page)
 
 

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 import unittest
-from typing import Iterator
+from collections.abc import Iterator
 from nexdl.extractors.facebook import FacebookIE
 from nexdl.networking import StreamResponse
 from tests.fakes import FakeHttpClient
