@@ -1,0 +1,323 @@
+"""JSON-over-HTTP bridge for Flutter/Kotlin/host apps.
+
+Exposes NexDL as a small local HTTP API using only the standard library, so a
+mobile/desktop app can extract metadata, start downloads, poll progress and
+cancel jobs without embedding Python.
+
+Endpoints:
+
+    GET  /health            -> {"ok": true, "version": "..."}
+    GET  /version           -> {"version": "..."}
+    GET  /jobs              -> {"jobs": [job, ...]}
+    GET  /status?id=<id>    -> job dict (also /status/<id>)
+    POST /extract           -> {"url": "...", "opts": {...}} -> MediaInfo dict
+    POST /download          -> {"url": "...", ...} -> {"job_id": "..."}
+    POST /cancel            -> {"job_id": "..."} -> {"ok": true}
+
+By default the server binds to 127.0.0.1 only. Set ``token`` to require
+``Authorization: Bearer <token>`` on every request.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+import urllib.parse
+import uuid
+from dataclasses import dataclass, field
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
+
+from .downloader import Downloader
+from .exceptions import NexDLError
+from .extractors import extract_info
+from .version import __version__
+
+# Downloader kwargs that callers may pass through /download.
+_DOWNLOAD_OPTS = {
+    "overwrite", "merge", "subtitles", "sub_langs", "sub_format", "autonumber",
+    "write_info_json", "write_thumbnail", "write_description", "add_metadata",
+    "embed_thumbnail", "convert_format", "extract_audio", "audio_format",
+    "embed_subs", "split_chapters",
+}
+
+_MAX_BODY = 1024 * 1024  # 1 MiB request cap
+
+
+@dataclass
+class Job:
+    """State of one background download job."""
+
+    id: str
+    url: str
+    state: str = "queued"  # queued | running | done | error | cancelled
+    downloaded: int = 0
+    total: int | None = None
+    speed: float = 0.0
+    path: str | None = None
+    error: str | None = None
+    created: float = field(default_factory=time.time)
+    cancel: threading.Event = field(default_factory=threading.Event)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "url": self.url,
+            "state": self.state,
+            "downloaded": self.downloaded,
+            "total": self.total,
+            "speed": round(self.speed, 2),
+            "path": self.path,
+            "error": self.error,
+            "created": self.created,
+        }
+
+
+class BridgeServer:
+    """Thread-safe JSON API server wrapping :func:`extract_info` / `Downloader`."""
+
+    def __init__(
+        self,
+        host: str = "127.0.0.1",
+        port: int = 8765,
+        token: str | None = None,
+        verbose: bool = False,
+    ) -> None:
+        self.host = host
+        self.port = port
+        self.token = token
+        self.verbose = verbose
+        self.jobs: dict[str, Job] = {}
+        self.lock = threading.Lock()
+        self.httpd: ThreadingHTTPServer | None = None
+        self.thread: threading.Thread | None = None
+        # Injectable for tests / host apps.
+        self.extract = extract_info
+        self.downloader_factory = Downloader
+
+    # ---- lifecycle ------------------------------------------------------
+    def start(self) -> "BridgeServer":
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def _cors(self) -> None:
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+                self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+
+            def _send_json(self, status: int, payload: Any) -> None:
+                body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self._cors()
+                self.end_headers()
+                self.wfile.write(body)
+
+            def _authorized(self) -> bool:
+                if not outer.token:
+                    return True
+                if self.headers.get("Authorization") == f"Bearer {outer.token}":
+                    return True
+                self._send_json(401, {"error": "unauthorized"})
+                return False
+
+            def _read_json(self) -> dict[str, Any]:
+                try:
+                    length = int(self.headers.get("Content-Length") or 0)
+                except ValueError:
+                    raise ValueError("invalid Content-Length")
+                if length <= 0 or length > _MAX_BODY:
+                    raise ValueError("invalid or too-large request body")
+                data = json.loads(self.rfile.read(length).decode("utf-8"))
+                if not isinstance(data, dict):
+                    raise ValueError("request body must be a JSON object")
+                return data
+
+            def do_OPTIONS(self) -> None:  # noqa: N802
+                self.send_response(204)
+                self._cors()
+                self.end_headers()
+
+            def do_GET(self) -> None:  # noqa: N802
+                if not self._authorized():
+                    return
+                parts = urllib.parse.urlsplit(self.path)
+                path = parts.path.rstrip("/") or "/"
+                query = urllib.parse.parse_qs(parts.query)
+
+                if path in ("/health", "/version"):
+                    self._send_json(200, {"ok": True, "version": __version__})
+                elif path == "/jobs":
+                    with outer.lock:
+                        jobs = [job.to_dict() for job in outer.jobs.values()]
+                    self._send_json(200, {"jobs": jobs})
+                elif path == "/status" or path.startswith("/status/"):
+                    job_id = query.get("id", [None])[0]
+                    if not job_id and path.startswith("/status/"):
+                        job_id = path[len("/status/"):]
+                    with outer.lock:
+                        job = outer.jobs.get(job_id or "")
+                    if job is None:
+                        self._send_json(404, {"error": "unknown job id"})
+                    else:
+                        self._send_json(200, job.to_dict())
+                else:
+                    self._send_json(404, {"error": "not found"})
+
+            def do_POST(self) -> None:  # noqa: N802
+                if not self._authorized():
+                    return
+                path = urllib.parse.urlsplit(self.path).path.rstrip("/") or "/"
+                try:
+                    body = self._read_json()
+                except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+                    self._send_json(400, {"error": f"bad request: {exc}"})
+                    return
+
+                if path == "/extract":
+                    self._handle_extract(body)
+                elif path == "/download":
+                    self._handle_download(body)
+                elif path == "/cancel":
+                    self._handle_cancel(body)
+                else:
+                    self._send_json(404, {"error": "not found"})
+
+            def _handle_extract(self, body: dict[str, Any]) -> None:
+                url = body.get("url")
+                if not isinstance(url, str) or not url:
+                    self._send_json(400, {"error": "url is required"})
+                    return
+                opts = body.get("opts") or {}
+                if not isinstance(opts, dict):
+                    self._send_json(400, {"error": "opts must be an object"})
+                    return
+                try:
+                    info = outer.extract(url, **opts)
+                    self._send_json(200, info.to_dict())
+                except NexDLError as exc:
+                    self._send_json(400, {"error": str(exc), "type": type(exc).__name__})
+                except Exception as exc:  # pragma: no cover - defensive
+                    self._send_json(500, {"error": str(exc)})
+
+            def _handle_download(self, body: dict[str, Any]) -> None:
+                url = body.get("url")
+                if not isinstance(url, str) or not url:
+                    self._send_json(400, {"error": "url is required"})
+                    return
+                opts = body.get("opts") or {}
+                download_opts = {
+                    key: value for key, value in (body.get("download_opts") or {}).items()
+                    if key in _DOWNLOAD_OPTS
+                }
+                if not isinstance(opts, dict) or not isinstance(download_opts, dict):
+                    self._send_json(400, {"error": "opts/download_opts must be objects"})
+                    return
+                job = Job(id=uuid.uuid4().hex, url=url)
+                with outer.lock:
+                    outer.jobs[job.id] = job
+                threading.Thread(
+                    target=outer._run_job,
+                    args=(job, url, body.get("format", "best"),
+                          body.get("output", "%(title)s-%(id)s.%(ext)s"),
+                          opts, download_opts),
+                    daemon=True,
+                ).start()
+                self._send_json(202, {"job_id": job.id})
+
+            def _handle_cancel(self, body: dict[str, Any]) -> None:
+                job_id = body.get("job_id")
+                with outer.lock:
+                    job = outer.jobs.get(job_id or "")
+                if job is None:
+                    self._send_json(404, {"error": "unknown job id"})
+                    return
+                job.cancel.set()
+                if job.state in {"queued", "running"}:
+                    job.state = "cancelled"
+                self._send_json(200, {"ok": True})
+
+            def log_message(self, fmt: str, *args: Any) -> None:
+                if outer.verbose:
+                    super().log_message(fmt, *args)
+
+        self.httpd = ThreadingHTTPServer((self.host, self.port), Handler)
+        self.port = self.httpd.server_address[1]  # useful when port=0
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread.start()
+        return self
+
+    def stop(self) -> None:
+        if self.httpd is not None:
+            self.httpd.shutdown()
+            self.httpd.server_close()
+            self.httpd = None
+        if self.thread is not None:
+            self.thread.join(timeout=5)
+            self.thread = None
+
+    # ---- worker ---------------------------------------------------------
+    def _run_job(
+        self,
+        job: Job,
+        url: str,
+        format_spec: str,
+        output: str,
+        opts: dict[str, Any],
+        download_opts: dict[str, Any],
+    ) -> None:
+        try:
+            with self.lock:
+                job.state = "running"
+            info = self.extract(url, **opts)
+
+            def progress(downloaded: int, total: int | None, speed: float) -> None:
+                with self.lock:
+                    job.downloaded = downloaded
+                    if total is not None:
+                        job.total = total
+                    job.speed = speed
+
+            downloader = self.downloader_factory(
+                cancel_check=lambda: job.cancel.is_set()
+            )
+            path = downloader.download(
+                info,
+                output=output,
+                format_spec=format_spec,
+                progress=progress,
+                **download_opts,
+            )
+            with self.lock:
+                job.path = path
+                job.downloaded = job.total or job.downloaded
+                job.state = "cancelled" if job.cancel.is_set() else "done"
+        except Exception as exc:
+            with self.lock:
+                job.error = str(exc)
+                job.state = "cancelled" if job.cancel.is_set() else "error"
+
+
+def serve(
+    host: str = "127.0.0.1",
+    port: int = 8765,
+    token: str | None = None,
+    verbose: bool = False,
+) -> int:
+    """Run the bridge in the foreground until interrupted."""
+    server = BridgeServer(host=host, port=port, token=token, verbose=verbose).start()
+    print(f"NexDL bridge listening on http://{host}:{server.port}")
+    if token:
+        print("Authorization: Bearer <token> required")
+    try:
+        while True:
+            time.sleep(3600)
+    except KeyboardInterrupt:
+        print("\nNexDL bridge stopped")
+    finally:
+        server.stop()
+    return 0

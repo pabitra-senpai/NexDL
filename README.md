@@ -80,6 +80,37 @@ Straight from source without installing:
 python3 -m nexdl --help
 ```
 
+### Host-app bridge (Flutter / Kotlin / REST)
+
+NexDL ships a dependency-free JSON HTTP bridge so a mobile or desktop app can
+drive downloads without embedding Python:
+
+```bash
+nexdl --serve --host 127.0.0.1 --port 8765
+# optional: --token my-secret  (clients send Authorization: Bearer my-secret)
+```
+
+| Endpoint | Method | Purpose |
+|---|---|---|
+| `/health` | GET | `{"ok": true, "version": "..."}` |
+| `/version` | GET | Package version |
+| `/extract` | POST | `{"url": "...", "opts": {...}}` → `MediaInfo.to_dict()` |
+| `/download` | POST | `{"url": "...", "format": "best", "output": "...", "opts": {}, "download_opts": {}}` → `{"job_id": "..."}` |
+| `/status?id=<id>` | GET | Job state, progress, speed, final path |
+| `/jobs` | GET | All jobs |
+| `/cancel` | POST | `{"job_id": "..."}` → `{"ok": true}` |
+
+Python-এও একই সার্ভার চালানো যায়:
+
+```python
+from nexdl import BridgeServer
+server = BridgeServer(host="127.0.0.1", port=8765, token="my-secret").start()
+# ... server.port, server.stop()
+```
+
+CORS enabled; the server binds to localhost by default. Downloads run in
+background threads and progress is pollable via `/status`.
+
 ### Config file
 
 NexDL reads an INI-style config file from `~/.config/nexdl/config.ini` (or the path
@@ -208,6 +239,10 @@ bridge. All `timestamp` values are Unix seconds.
 | `--embed-subs` | off | Embed subtitles into the video with ffmpeg |
 | `--split-chapters` | off | Split video into separate files by chapters |
 | `--config` | — | Path to config file (default: `~/.config/nexdl/config.ini`) |
+| `--serve` | off | Run a local JSON HTTP bridge for host apps |
+| `--host` | `127.0.0.1` | Bridge bind host |
+| `--port` | `8765` | Bridge bind port |
+| `--token` | — | Optional Bearer token for the bridge |
 | `--diagnostics` | off | Print retry/plugin diagnostics to stderr |
 | `--timeout` | `20.0` | Network timeout in seconds |
 | `--no-verify` | off | Disable TLS verification |

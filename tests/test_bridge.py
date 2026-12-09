@@ -1,0 +1,132 @@
+"""Offline tests for the JSON-over-HTTP bridge."""
+
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+import urllib.error
+import urllib.request
+from typing import Any
+from unittest.mock import patch
+
+from nexdl.bridge import BridgeServer
+from nexdl.models import Format, MediaInfo
+
+
+def _request(
+    port: int,
+    path: str,
+    method: str = "GET",
+    body: dict[str, Any] | None = None,
+    headers: dict[str, str] | None = None,
+) -> tuple[int, dict[str, Any]]:
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{port}{path}", data=data, method=method,
+        headers={"Content-Type": "application/json", **(headers or {})},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=5) as res:
+            return res.status, json.loads(res.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        return exc.code, json.loads(exc.read().decode("utf-8"))
+
+
+class _FakeDownloader:
+    def __init__(self, **kwargs: Any) -> None:
+        self.cancel_check = kwargs.get("cancel_check")
+
+    def download(self, info: MediaInfo, **kwargs: Any) -> str:
+        progress = kwargs.get("progress")
+        if progress:
+            progress(5, 10, 2.0)
+        return "/tmp/fake.mp4"
+
+
+class BridgeTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.server = BridgeServer(host="127.0.0.1", port=0).start()
+
+    def tearDown(self) -> None:
+        self.server.stop()
+
+    def test_health_and_version(self) -> None:
+        status, data = _request(self.server.port, "/health")
+        self.assertEqual(status, 200)
+        self.assertTrue(data["ok"])
+        self.assertIn("version", data)
+
+    def test_extract_returns_info_dict(self) -> None:
+        info = MediaInfo(
+            id="x", title="Title", webpage_url="https://example.com/x",
+            formats=[Format("https://example.com/v.mp4", "0")],
+        )
+        with patch.object(self.server, "extract", return_value=info) as mocked:
+            status, data = _request(
+                self.server.port, "/extract", "POST", {"url": "https://example.com/x"}
+            )
+        self.assertEqual(status, 200)
+        self.assertEqual(data["title"], "Title")
+        self.assertEqual(data["formats"][0]["format_id"], "0")
+        mocked.assert_called_once()
+
+    def test_extract_requires_url(self) -> None:
+        status, data = _request(self.server.port, "/extract", "POST", {})
+        self.assertEqual(status, 400)
+        self.assertIn("url", data["error"])
+
+    def test_download_status_and_cancel(self) -> None:
+        info = MediaInfo(
+            id="d", title="D", webpage_url="https://example.com/d",
+            formats=[Format("https://example.com/v.mp4", "0")],
+        )
+        with patch.object(self.server, "extract", return_value=info), patch.object(
+            self.server, "downloader_factory", _FakeDownloader
+        ):
+            status, data = _request(
+                self.server.port, "/download", "POST",
+                {"url": "https://example.com/d", "format": "best"},
+            )
+        self.assertEqual(status, 202)
+        job_id = data["job_id"]
+        # Poll briefly for the background worker.
+        for _ in range(50):
+            _, status_data = _request(self.server.port, f"/status?id={job_id}")
+            if status_data["state"] in {"done", "error", "cancelled"}:
+                break
+        self.assertEqual(status_data["state"], "done")
+        self.assertEqual(status_data["path"], "/tmp/fake.mp4")
+
+        _, jobs = _request(self.server.port, "/jobs")
+        self.assertEqual(len(jobs["jobs"]), 1)
+
+        status, _ = _request(
+            self.server.port, "/cancel", "POST", {"job_id": job_id}
+        )
+        self.assertEqual(status, 200)
+
+    def test_auth_required(self) -> None:
+        server = BridgeServer(host="127.0.0.1", port=0, token="secret").start()
+        try:
+            status, _ = _request(server.port, "/health")
+            self.assertEqual(status, 401)
+            status, data = _request(
+                server.port, "/health", headers={"Authorization": "Bearer secret"}
+            )
+            self.assertEqual(status, 200)
+            self.assertTrue(data["ok"])
+        finally:
+            server.stop()
+
+    def test_cors_preflight(self) -> None:
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{self.server.port}/extract", method="OPTIONS"
+        )
+        with urllib.request.urlopen(req, timeout=5) as res:
+            self.assertEqual(res.status, 204)
+            self.assertEqual(res.headers["Access-Control-Allow-Origin"], "*")
+
+
+if __name__ == "__main__":
+    unittest.main()

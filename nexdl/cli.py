@@ -218,6 +218,19 @@ def build_parser() -> argparse.ArgumentParser:
         "--config", default=None,
         help="path to config file (default: ~/.config/nexdl/config.ini)",
     )
+    parser.add_argument(
+        "--serve", action="store_true",
+        help="run a local JSON HTTP bridge for host apps",
+    )
+    parser.add_argument(
+        "--host", default="127.0.0.1", help="bridge bind host (default: 127.0.0.1)"
+    )
+    parser.add_argument(
+        "--port", type=int, default=8765, help="bridge bind port (default: 8765)"
+    )
+    parser.add_argument(
+        "--token", default=None, help="optional Bearer token for the bridge"
+    )
     return parser
 
 
@@ -510,6 +523,9 @@ def _run_url(
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.serve:
+        from .bridge import serve
+        return serve(host=args.host, port=args.port, token=args.token)
     # Apply config file values only for options not explicitly set on CLI.
     config = _load_config(args.config)
     if config:

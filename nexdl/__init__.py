@@ -1,5 +1,6 @@
 """nexdl — clean-room video metadata extraction and downloading."""
 
+from .bridge import BridgeServer, Job, serve
 from .downloader import Downloader, select_formats
 from .exceptions import DownloadError, ExtractorError, FormatError, MergeError, NetworkError, UnsupportedURL, NexDLError
 from .extractors import (
@@ -16,6 +17,9 @@ from .version import __version__
 
 __all__ = [
     "__version__",
+    "BridgeServer",
+    "Job",
+    "serve",
     "Downloader",
     "EXTRACTORS",
     "EXTRACTOR_LOAD_ERRORS",
