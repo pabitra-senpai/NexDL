@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import http.client
 import http.cookiejar
 import ipaddress
 import json
 import random
 import socket
 import ssl
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -103,6 +105,56 @@ class StreamResponse:
             if not chunk:
                 break
             yield chunk
+
+
+class _ReusableStream:
+    """Stream from a pooled connection; release it once the body is consumed."""
+
+    def __init__(
+        self,
+        response: http.client.HTTPResponse,
+        conn: http.client.HTTPConnection,
+        cache: dict[tuple[Any, ...], http.client.HTTPConnection],
+        key: tuple[Any, ...],
+        url: str,
+    ) -> None:
+        self._response = response
+        self._conn = conn
+        self._cache = cache
+        self._key = key
+        self.status: int = response.status
+        self.url = url
+        self.headers: dict[str, str] = {k.lower(): v for k, v in response.getheaders()}
+        self._released = False
+
+    def __enter__(self) -> "_ReusableStream":
+        return self
+
+    def __exit__(self, *args: Any) -> None:
+        self.close()
+
+    def close(self) -> None:
+        if not self._released:
+            self._released = True
+            self._conn.close()
+
+    def _release(self) -> None:
+        if not self._released:
+            self._released = True
+            self._cache[self._key] = self._conn
+
+    def iter_content(self, chunk_size: int = 64 * 1024) -> Iterator[bytes]:
+        try:
+            while True:
+                chunk = self._response.read(chunk_size)
+                if not chunk:
+                    break
+                yield chunk
+        finally:
+            self._release()
+
+
+_thread_connections = threading.local()
 
 
 @dataclass
@@ -353,6 +405,68 @@ class HttpClient:
         result = StreamResponse(self._urlopen(req, timeout))
         self._check_allowed(result.url)
         return result
+
+    def open_reused(
+        self,
+        url: str,
+        headers: dict[str, str] | None = None,
+        start: int = 0,
+        timeout: float | None = None,
+    ) -> Any:
+        """Open a stream, reusing one connection per host in this thread.
+
+        Falls back to :meth:`open` whenever proxy/cookie handling, redirects
+        or a non-HTTP(S) scheme make raw connections unsuitable.
+        """
+        parts = urllib.parse.urlsplit(url)
+        if (
+            self.proxies is not None or self.cookiejar is not None
+            or parts.scheme not in {"http", "https"}
+            or not parts.hostname
+        ):
+            return self.open(url, headers=headers, start=start, timeout=timeout)
+        self._check_allowed(url, initial=True)
+        cache = getattr(_thread_connections, "cache", None)
+        if cache is None:
+            cache = {}
+            _thread_connections.cache = cache
+        effective_timeout = timeout or self.timeout
+        host, port = parts.hostname, parts.port or (443 if parts.scheme == "https" else 80)
+        key = (parts.scheme, host, port, self.verify)
+        final_headers = dict(self.headers)
+        if headers:
+            final_headers.update(headers)
+        if start:
+            final_headers["Range"] = f"bytes={start}-"
+        path = urllib.parse.urlunsplit(("", "", parts.path or "/", parts.query, ""))
+
+        def new_connection() -> http.client.HTTPConnection:
+            if parts.scheme == "https":
+                return http.client.HTTPSConnection(
+                    host, port, context=self._ssl_context, timeout=effective_timeout
+                )
+            return http.client.HTTPConnection(host, port, timeout=effective_timeout)
+
+        conn = cache.get(key)
+        for attempt in range(2):
+            if conn is None:
+                conn = new_connection()
+            try:
+                conn.request("GET", path, headers=final_headers)
+                response = conn.getresponse()
+                break
+            except (OSError, http.client.HTTPException) as exc:
+                conn.close()
+                cache.pop(key, None)
+                conn = None
+                if attempt:
+                    raise NetworkError(f"{url} failed: {exc}") from exc
+        if 300 <= response.status < 400:
+            conn.close()
+            cache.pop(key, None)
+            return self.open(url, headers=headers, start=start, timeout=timeout)
+        assert conn is not None
+        return _ReusableStream(response, conn, cache, key, url)
 
     def supports_range(self, url: str, headers: dict[str, str] | None = None) -> bool:
         try:

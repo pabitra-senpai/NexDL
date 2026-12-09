@@ -3,6 +3,9 @@
 ## Unreleased
 
 ### Changed
+- HLS/DASH segment fetches now reuse one connection per host per thread when
+  using a plain `HttpClient` (no proxy/cookies); benchmark in
+  `examples/bench_connection_reuse.py` shows ~5x faster local segment fetches.
 - HTTP retries now use exponential backoff with jitter (capped at 30 seconds),
   still honouring `Retry-After`; the count is configurable via `--retries`.
 

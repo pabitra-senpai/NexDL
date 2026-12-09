@@ -156,6 +156,7 @@ class Downloader:
         limit_rate: int | None = None,
         live_duration: float | None = None,
         live_poll: float = 1.0,
+        reuse_connections: bool = True,
     ) -> None:
         self.http = http or HttpClient()
         self.ffmpeg = ffmpeg
@@ -169,6 +170,12 @@ class Downloader:
         self.limit_rate = limit_rate
         self.live_duration = live_duration
         self.live_poll = max(0.1, live_poll)
+        # Only plain HttpClient instances use the pooled connection path;
+        # custom/test clients keep their own open() implementation.
+        self.reuse_connections = (
+            reuse_connections and type(self.http) is HttpClient
+            and self.http.proxies is None and self.http.cookiejar is None
+        )
         self.last_subtitles: list[str] = []
         self.last_sidecars: list[str] = []
 
@@ -216,8 +223,9 @@ class Downloader:
 
     def _open_segment(self, url: str, headers: dict[str, str], index: int) -> Any:
         """Open one segment with retry; the stream body stays incremental."""
+        opener = self.http.open_reused if self.reuse_connections else self.http.open
         return self._with_retry(
-            lambda: self.http.open(url, headers=headers), f"Segment {index}"
+            lambda: opener(url, headers=headers), f"Segment {index}"
         )
 
     @staticmethod
