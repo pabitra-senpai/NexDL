@@ -10,8 +10,10 @@
 </p>
 
 <p align="center">
-  <a href="nexdl/version.py"><img alt="version" src="https://img.shields.io/badge/version-0.3.0-blue.svg"></a>
-  <a href="pyproject.toml"><img alt="python" src="https://img.shields.io/badge/python-%E2%89%A53.10-blue.svg"></a>
+  <a href="https://pypi.org/project/nexdl/"><img alt="PyPI version" src="https://img.shields.io/pypi/v/nexdl.svg"></a>
+  <a href="https://pypi.org/project/nexdl/"><img alt="Python versions" src="https://img.shields.io/pypi/pyversions/nexdl.svg"></a>
+  <a href="https://pypi.org/project/nexdl/"><img alt="PyPI downloads" src="https://img.shields.io/pypi/dm/nexdl.svg"></a>
+  <a href="https://pabitra-senpai.github.io/NexDL/"><img alt="docs" src="https://img.shields.io/badge/docs-mkdocs-blue.svg"></a>
   <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-GPL--3.0--or--later-green.svg"></a>
   <a href="pyproject.toml"><img alt="runtime dependencies" src="https://img.shields.io/badge/runtime%20deps-0-brightgreen.svg"></a>
   <a href="https://github.com/pabitra-senpai/NexDL/actions/workflows/tests.yml"><img alt="tests" src="https://github.com/pabitra-senpai/NexDL/actions/workflows/tests.yml/badge.svg"></a>
@@ -22,52 +24,59 @@
 > site, **zero third-party runtime dependencies**, and a clean dataclass-based
 > API that any app can build on.
 
-**Documentation:** https://pabitra-senpai.github.io/NexDL/
-
-> One-time setup for the docs site: in **Settings → Pages**, set
-> *Build and deployment → Source* to **Deploy from a branch**, choose
-> **`gh-pages` / `(root)`**, and save. The `docs` workflow publishes to that
-> branch on every push to `main`.
-
-## What the badges mean
-
-Most badges are **static and derived from this repository** — update them when
-you cut a release. The `tests` badge is the only dynamic one: it comes from the
-GitHub Actions workflow that runs the offline suite on every push and PR.
+**📚 Documentation:** https://pabitra-senpai.github.io/NexDL/  
+**📦 PyPI:** https://pypi.org/project/nexdl/ · `pip install nexdl`
 
 | Badge | Meaning | Source of truth |
 |---|---|---|
-| `version 0.2.0` | Current package version | [`nexdl/version.py`](nexdl/version.py) |
-| `python ≥3.10` | Minimum supported Python (uses `X \| None` type syntax) | [`pyproject.toml`](pyproject.toml) |
+| `v0.3.0` / `pyversions` / `downloads` (dynamic) | Package metadata from PyPI | [PyPI](https://pypi.org/project/nexdl/) |
+| `docs` | MkDocs API reference | [Docs site](https://pabitra-senpai.github.io/NexDL/) · [`mkdocs.yml`](mkdocs.yml) |
 | `license GPL-3.0-or-later` | Copyleft license; embedding in another project has obligations | [`LICENSE`](LICENSE) |
 | `runtime deps 0` | Only the Python standard library is imported at runtime | [`pyproject.toml`](pyproject.toml) |
-| `tests` (dynamic) | GitHub Actions runs the offline unit suite on push/PR across Python 3.10–3.13 | [workflow](.github/workflows/tests.yml) · [`tests/`](tests/) |
+| `tests` (dynamic) | Offline unit suite on push/PR across Python 3.10–3.13 | [workflow](.github/workflows/tests.yml) · [`tests/`](tests/) |
 | `platforms …` | Stdlib-only code runs on desktop Python and Termux/Android | [`pyproject.toml`](pyproject.toml) |
 
 ## Highlights
 
-- **One extractor per site** — 9 site extractors plus a universal generic fallback that scans JSON-LD, meta tags, `<video>`/`<audio>`/`<source>`/`<track>` elements, inline JSON, JavaScript variables, `data-*` attributes and raw media URLs — so a shared link from almost any site yields downloadable media URLs.
-- **Embed discovery** — the generic extractor surfaces embedded player URLs (YouTube, Vimeo, Dailymotion, TikTok, ...) in `MediaInfo.embed_urls` for a second extraction pass.
-- **Pluggable by design** — add an extractor by subclassing `InfoExtractor` and
-  registering it before `GenericIE`.
-- **Dataclass API** — `MediaInfo` and `Format` serialise straight to JSON for a
-  Flutter/Kotlin/REST bridge.
-- ** yt-dlp-like selectors** — `best`, `worst`, `audio`, `bestvideo+bestaudio`,
-  `best[height<=720]`, `22+140`.
+- **One extractor per site** — **12 dedicated extractors** (YouTube, TikTok,
+  Instagram, Facebook, Dailymotion, Vimeo, Reddit, Twitter/X, Bluesky,
+  SoundCloud, Twitch, Bilibili) plus a universal `GenericIE` fallback that scans
+  JSON-LD, meta tags, `<video>`/`<audio>`/`<source>`/`<track>` elements, inline
+  JSON, JavaScript variables, `data-*` attributes, iframe embeds and raw media
+  URLs — so a shared link from almost any site yields downloadable media URLs.
+- **Embed discovery** — embedded player URLs are surfaced in
+  `MediaInfo.embed_urls` for a second extraction pass.
+- **Host-app bridge** — `nexdl --serve` exposes a JSON HTTP API (`/extract`,
+  `/search`, `/download`, `/status`, `/cancel`) with CORS and optional Bearer
+  token, so Flutter/Kotlin apps never need to embed Python.
+- **Browser cookie import** — `--cookies-from-browser firefox|chrome|chromium|brave|edge`
+  with zero dependencies (Firefox SQLite + pure-Python AES-128-GCM for Chrome).
+- **Search & playlists** — `ytsearch:query` resolves to flat entries;
+  YouTube playlists/channels work with `--flat-playlist`, `--playlist-items`
+  and `--download-archive`.
+- **Live stream recording** — `--live-duration N` polls live HLS/dynamic DASH
+  manifests and records N seconds, appending new segments as they are published.
+- **Pluggable by design** — Python subclasses, entry-point plugins and JSON
+  declarative rules; all register before `GenericIE`.
+- **Dataclass API** — `MediaInfo` / `Format` serialise straight to JSON for
+  platform channels or REST bridges.
+- **yt-dlp-like selectors** — `best`, `worst`, `audio`, `bestvideo+bestaudio`,
+  `best[height<=720]`, `22+140`, `source=youtube` filters and `/` fallbacks.
 - **Resumable downloads** — `.part` files with HTTP Range where supported.
-- **Subtitles when available** — YouTube caption tracks land in `MediaInfo.subtitles`; save them with `--write-subs` (VTT by default).
-- **Plugin-friendly** — third-party extractors register through the `nexdl.extractors` entry-point group, no fork required.
-- **Playlists** — YouTube playlists/channels resolve to flat entries with
-  `--flat-playlist`, `--playlist-end` and `--download-archive`.
+- **Subtitles & post-processing** — VTT tracks, ffmpeg-based embed/merge,
+  metadata, thumbnails, audio extraction and chapter splitting.
 - **HLS & DASH in pure Python** — segment URLs, init segments and byte ranges
   are resolved locally; ffmpeg is used only for remuxing/merging. Encrypted HLS
-  works through a caller-supplied decrypt callback — no keys are bundled.
-- **Live stream recording** — `--live-duration N` polls live HLS/DASH manifests and records N seconds, appending new segments as they are published.
-- **Browser cookie import** — `--cookies-from-browser firefox|chrome|chromium|brave|edge`
-  reads local profiles with zero dependencies (Firefox SQLite + pure-Python
-  AES-GCM for Chrome).
+  needs a caller-supplied decrypt callback — no keys are bundled.
 - **No bundled secrets** — no private API keys, signing secrets or token
   generators are shipped.
+
+No third-party Python dependencies. `ffmpeg` is optional for progressive
+downloads, but required when audio and video arrive as separate streams. HLS and
+DASH manifests are downloaded segment by segment in pure Python — including HLS
+alternate audio renditions and DASH `SegmentTemplate`/`SegmentList` manifests —
+then remuxed with ffmpeg when needed. Encrypted playlists are rejected with
+`DownloadError` instead of producing a broken file.
 
 ## Install
 
@@ -112,6 +121,7 @@ nexdl --serve --host 127.0.0.1 --port 8765
 | `/health` | GET | `{"ok": true, "version": "..."}` |
 | `/version` | GET | Package version |
 | `/extract` | POST | `{"url": "...", "opts": {...}}` → `MediaInfo.to_dict()` |
+| `/search` | POST | `{"url": "ytsearch:...", "opts": {...}}` → `SearchInfo.to_dict()` |
 | `/download` | POST | `{"url": "...", "format": "best", "output": "...", "opts": {}, "download_opts": {}}` → `{"job_id": "..."}` |
 | `/status?id=<id>` | GET | Job state, progress, speed, final path |
 | `/jobs` | GET | All jobs |
@@ -149,13 +159,6 @@ client = android
 po-token = <your-po-token>
 ```
 
-No third-party Python dependencies. `ffmpeg` is optional for progressive
-downloads, but required when audio and video arrive as separate streams. HLS and
-DASH manifests are downloaded segment by segment in pure Python — including HLS
-alternate audio renditions and DASH `SegmentTemplate`/`SegmentList` manifests —
-then remuxed with ffmpeg when needed. Encrypted playlists are rejected with
-`DownloadError` instead of producing a broken file.
-
 ## Quick start
 
 ### CLI
@@ -186,23 +189,51 @@ nexdl --write-subs --sub-langs en,bn --sub-format vtt "URL"
 # playlists: list entries, or download with an archive of finished ids
 nexdl --flat-playlist "https://www.youtube.com/playlist?list=..."
 nexdl --download-archive done.txt --jobs 4 "https://www.youtube.com/@channel"
+nexdl --playlist-items 1,3,5-7 "https://www.youtube.com/playlist?list=..."
+
+# search: list results, or download the top 3
+nexdl --flat-playlist "ytsearch10:lofi hip hop"
+nexdl -f best -o "search/%(title)s.%(ext)s" "ytsearch3:lofi"
+
+# audio extraction, subtitle embedding, chapter splitting
+nexdl --extract-audio --audio-format mp3 "URL"
+nexdl --write-subs --embed-subs "URL"
+nexdl --split-chapters "URL"
+
+# live stream: record 60 seconds, rate-limit to 1 MiB/s
+nexdl --live-duration 60 "https://example.com/live/stream.m3u8"
+nexdl --limit-rate 1M "URL"
+
+# use a logged-in browser session, or a config file
+nexdl --cookies-from-browser firefox "https://instagram.com/reel/..."
+nexdl --config ~/.config/nexdl/config.ini "URL"
 ```
 
 ### Library
 
 ```python
-from nexdl import Downloader, extract_info
+from nexdl import Downloader, extract_info, search
 
 info = extract_info("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
 print(info.title, [(f.format_id, f.height) for f in info.formats])
 
-Downloader().download(info, "clip.%(ext)s", format_spec="best[height<=720]")
+Downloader().download(
+    info,
+    "clip.%(ext)s",
+    format_spec="best[height<=720]",
+    progress=lambda done, total, speed: print(done, total, speed),
+)
+
+# Search URLs resolve to flat entries, just like playlists
+for entry in search("ytsearch3:python tutorials").entries:
+    print(entry["id"], entry["title"])
 ```
 
 `MediaInfo.to_dict()` includes `id`, `title`, `webpage_url`, `extractor`,
 `thumbnail`, `description`, `duration`, `uploader`, `timestamp`, `is_live`,
-`availability`, `subtitles` and `formats` — ready for a platform channel or REST
-bridge. All `timestamp` values are Unix seconds.
+`availability`, `subtitles`, `chapters`, `embed_urls` and `formats` — ready for a
+platform channel or REST bridge. All `timestamp` values are Unix seconds.
+`MediaInfo.from_dict()` / `Format.from_dict()` give a JSON **round trip**.
 
 ## CLI reference
 
@@ -291,12 +322,16 @@ Pass these as keyword arguments to `extract_info(url, **opts)`,
 | `decrypt_segment` | Downloader | `callback(data, key_attrs) -> bytes` for AES-128 HLS; no keys are bundled |
 | `cookiejar`, `proxies`, `sleep_requests`, `diagnostics` | HttpClient | Stdlib cookie jar, proxy map, request delay and a bounded diagnostics list for host apps |
 | `extractor_retries` | all | Retry transient metadata failures with a small backoff (default 0) |
+| `cookies_from_browser`, `browser_profile` | `extract_info`, bridge | Import cookies from a local browser profile |
 | `sha256` | Format | Optional integrity check for progressive downloads |
 | `twitter_bearer` | Twitter/X | Caller-supplied bearer token used to activate a guest token |
 | `api_key` | YouTube | Override the public InnerTube key when page scraping fails |
 | `allowed_hosts` | `extract_info`, HttpClient | Restrict routing to these hosts, re-checked after redirects |
 | `autonumber` | Downloader | Value for `%(autonumber)s` in the output template |
 | `playlist_end` | `extract_playlist` | Limit the number of returned playlist entries |
+| `extract_audio`, `audio_format` | Downloader | Extract audio only with ffmpeg |
+| `embed_subs`, `split_chapters` | Downloader | Mux subtitles / split video by chapters |
+| `limit_rate`, `live_duration`, `live_poll` | Downloader | Rate limit, live recording length and poll interval |
 
 YouTube formats whose URLs are signature-ciphered are resolved by your own
 solver — NexDL ships no decrypter:
@@ -338,11 +373,13 @@ Downloader(
     http=HttpClient(logger=print),   # diagnostics without library-side prints
     max_workers=4,                   # parallel HLS/DASH segment fetches
     cancel_check=lambda: app_stopped,
+    limit_rate=1024 * 1024,          # cap at 1 MiB/s
+    live_duration=60, live_poll=1.0, # record 60s of a live stream
 )
 ```
 
-`MediaInfo.from_dict()` / `Format.from_dict()` provide a JSON **round trip**;
-unknown keys are ignored.
+Unknown keys in `from_dict()` are ignored, so JSON from older versions still
+loads cleanly.
 
 ### Errors
 
@@ -495,13 +532,15 @@ for entry in playlist.entries[:2]:
 ## Known limitations
 
 - Encrypted HLS requires a caller-supplied `decrypt_segment` callback; NexDL
-  bundles no keys and no crypto dependency.
-- Playlist/channel discovery is currently YouTube-only.
-- Subtitles are saved as raw VTT (YouTube, Vimeo and pages with `<track>`);
-  embedding/transcoding is left to the host app.
+  bundles no keys.
+- Search, playlist and channel discovery are currently YouTube-only.
+- Signature-ciphered YouTube formats need a caller-supplied `format_decipher`
+  callback — NexDL ships no decrypter.
+- Subtitles are saved as raw VTT; `--embed-subs` muxes them but does not
+  transcode between formats.
 - No DRM, subscription or paywall bypass is attempted.
-- The advisory lint/type-check CI job is non-blocking until verified on a
-  desktop Python (ruff/mypy wheels are unavailable on Android/Termux).
+- The advisory lint/type-check CI job is non-blocking (ruff/mypy wheels are
+  unavailable on Android/Termux).
 
 Changes between releases are tracked in [`CHANGELOG.md`](CHANGELOG.md).
 Contribution rules are in [`CONTRIBUTING.md`](CONTRIBUTING.md).
@@ -518,6 +557,18 @@ and pull request. The build is standard PEP 517:
 
 ```bash
 python3 -m pip wheel . --no-deps
+```
+
+Two more workflows keep releases honest: [`docs.yml`](.github/workflows/docs.yml)
+publishes the MkDocs site to GitHub Pages on every push to `main`, and
+[`publish.yml`](.github/workflows/publish.yml) builds + validates with `twine`
+and publishes to PyPI (trusted publishing) when a `v*` tag is pushed.
+
+To build the docs locally:
+
+```bash
+pip install -e ".[docs]"
+mkdocs serve
 ```
 
 ## Legal / scope
